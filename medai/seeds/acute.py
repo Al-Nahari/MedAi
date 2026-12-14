@@ -1,0 +1,365 @@
+"""Acute medicine seed cases: DKA, asthma with theophylline, community pneumonia."""
+from __future__ import annotations
+
+from . import case, ci, inv, vitals
+
+# ---------------------------------------------------------------------------
+# 4. Diabetic ketoacidosis in a young adult
+# ---------------------------------------------------------------------------
+DKA = case(
+    case_id="acute_dka_004",
+    specialty="endocrinology",
+    difficulty="moderate",
+    patient={
+        "name_ar": "نورة القحطاني", "name_en": "Noura Al-Qahtani",
+        "age": 24, "sex_ar": "أنثى", "sex_en": "Female",
+        "occupation_ar": "طالبة جامعية", "occupation_en": "University student",
+        "living_ar": "مع أهلها", "living_en": "With her parents",
+    },
+    history={
+        "chief_complaint_ar": "قيء وتعب شديد منذ يومين",
+        "chief_complaint_en": "Vomiting and severe fatigue for two days",
+        "hpi_ar": (
+            "سكري النوع الأول منذ 12 سنة. توقفت عن استخدام الإنسولين منذ ثلاثة أيام لأنها كانت في سفر "
+            "ونسيت أقلام الإنسولين. تشكو من عطش شديد وتبول متكرر وألم بطني منتشر وغثيان وقيء متكرر. "
+            "تنفسها سريع وعميق. لا حرارة عالية، لا إسهال، لا أعراض بولية."
+        ),
+        "hpi_en": (
+            "Type 1 diabetes for 12 years. Stopped insulin three days ago after forgetting her pens while "
+            "travelling. Severe thirst, polyuria, generalised abdominal pain, nausea and repeated vomiting. "
+            "Deep rapid breathing. No high fever, no diarrhoea, no urinary symptoms."
+        ),
+        "pmh_ar": ["سكري النوع الأول منذ 12 سنة", "قصور غدة درقية تحت العلاج", "لا مضاعفات مزمنة معروفة"],
+        "pmh_en": ["Type 1 diabetes for 12 years", "Treated hypothyroidism", "No known chronic complications"],
+        "psh_ar": ["لا يوجد"],
+        "psh_en": ["None"],
+        "medications": ["Insulin glargine 20 units OD", "Insulin aspart 6 units with meals", "Levothyroxine 75 mcg OD"],
+        "allergies": ["لا توجد حساسية معروفة"],
+        "family_ar": "أختها لديها سكري نوع 1",
+        "family_en": "Sister has type 1 diabetes",
+        "social_ar": "غير مدخنة، لا كحول، طالبة، تعيش مع الأهل",
+        "social_en": "Non-smoker, no alcohol, student, lives with parents",
+        "ros_ar": "فقدان وزن 3 كغ في أسبوعين، تشوش رؤية خفيف، لا ألم صدري، لا حرقة بول.",
+        "ros_en": "3 kg weight loss in two weeks, mild blurry vision, no chest pain, no dysuria.",
+    },
+    vitals=vitals("98/60", "118", "28", "37.2", "98%", "deep Kussmaul breathing, dry mucous membranes, capillary refill 4 s, weight 55 kg"),
+    hidden={
+        "diagnosis_ar": "الحماض الكيتوني السكري",
+        "diagnosis_en": "Diabetic ketoacidosis (DKA)",
+        "diagnosis_aliases_ar": ["حماض كيتوني", "DKA", "الحماض الكيتوني السكري"],
+        "diagnosis_aliases_en": ["diabetic ketoacidosis", "DKA", "ketoacidosis"],
+        "differential_ar": ["الحماض الاستقلابي الآخر", "التهاب البنكرياس", "التهاب الزائدة", "التسمم"],
+        "differential_en": ["Other metabolic acidosis", "Pancreatitis", "Appendicitis", "Toxic ingestion"],
+        "key_positives_ar": ["فرط سكر", "كيتونات", "حماض استقلابي", "تنفس كوسماول", "توقف الإنسولين"],
+        "key_negatives_ar": ["لا حرارة عالية", "لا إسهال", "لا أعراض بولية"],
+        "investigations": {
+            "required": ["Glucose", "Blood gas", "Ketones", "Electrolytes", "Creatinine", "CBC", "Urine dipstick"],
+            "optional": ["Chest X-ray", "ECG", "Thyroid function", "HbA1c"],
+            "discouraged": ["CT abdomen with contrast", "Oral glucose tolerance test"],
+        },
+    },
+    investigations={
+        "Glucose": inv("28 mmol/L", "28 mmol/L", "mmol/L", "4.0-7.8", "↑"),
+        "Blood gas": inv("pH 7.12، HCO3 9، pCO2 22، anion gap 24", "pH 7.12, HCO3 9, pCO2 22, anion gap 24", "", "pH 7.35-7.45", "↓"),
+        "Ketones": inv("β-hydroxybutyrate 5.8 mmol/L", "Beta-hydroxybutyrate 5.8 mmol/L", "mmol/L", "<0.6", "↑"),
+        "Electrolytes": inv("Na 132، K 5.4، Cl 98", "Na 132, K 5.4, Cl 98", "mmol/L", "K 3.5-5.0", "↑"),
+        "Creatinine": inv("1.4 mg/dL (AKI stage 1)", "1.4 mg/dL (AKI stage 1)", "mg/dL", "0.6-1.1", "↑"),
+        "CBC": inv("WBC 14.2، Hb 15.8، Plt 310", "WBC 14.2, Hb 15.8, Plt 310", "×10⁹/L", "4-11", "↑"),
+        "Urine dipstick": inv("جلوكوز +++، كيتونات +++، لا دم، لا نتريت", "Glucose +++, ketones +++, no blood, no nitrite"),
+        "Chest X-ray": inv("طبيعي", "Normal"),
+        "ECG": inv("نظم جيبي، موجة T مسطحة في V2-V4", "Sinus rhythm, flat T waves in V2-V4"),
+        "Thyroid function": inv("TSH 3.2", "TSH 3.2", "mIU/L", "0.4-4.0", ""),
+        "HbA1c": inv("10.2%", "10.2%", "%", "<7%", "↑"),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية كاملة", "Measures full vital signs",
+           ["ضغط", "نبض", "تنفس", "حرارة", "أكسجين"], ["blood pressure", "pulse", "respiratory rate", "temperature", "oxygen"]),
+        ci("hydration", "exam", "قيّم درجة الجفاف (أغشية مخاطية، إعادة الامتلاء الشعري، الوزن)",
+           "Assesses dehydration", ["جفاف", "أغشية مخاطية", "إعادة الامتلاء", "الوزن"], ["dehydration", "mucous membranes", "capillary refill", "weight"], weight=1.3),
+        ci("mental_status", "exam", "قيّم مستوى الوعي", "Assesses mental status",
+           ["وعي", "توجه", "GCS"], ["consciousness", "GCS", "alert"], weight=0.8),
+        ci("resp_pattern", "exam", "وصف نمط التنفس (كوسماول)", "Describes Kussmaul breathing",
+           ["كوسماول", "تنفس عميق", "تنفس سريع"], ["Kussmaul", "deep breathing"], weight=1.2),
+        ci("glucose", "investigations", "طلب سكر الدم", "Orders blood glucose",
+           ["سكر الدم", "جلوكوز"], ["glucose", "blood sugar"], weight=1.5, critical=True),
+        ci("blood_gas", "investigations", "طلب غازات الدم", "Orders a blood gas",
+           ["غازات الدم", "ABG", "VBG", "pH"], ["blood gas", "ABG", "VBG", "pH"], weight=1.5, critical=True),
+        ci("ketones", "investigations", "طلب الكيتونات (دم أو بول)", "Orders ketones",
+           ["كيتون", "كيتونات"], ["ketones", "beta-hydroxybutyrate"], weight=1.5, critical=True),
+        ci("electrolytes", "investigations", "طلب الإلكتروليتات والكرياتينين", "Orders electrolytes and creatinine",
+           ["إلكتروليت", "بوتاسيوم", "كرياتينين"], ["electrolytes", "potassium", "creatinine"], weight=1.3),
+        ci("cbc_urine", "investigations", "طلب CBC وتحليل بول لاستبعاد العدوى", "Orders CBC and urinalysis to exclude infection",
+           ["CBC", "تحليل بول", "عدوى"], ["CBC", "urinalysis", "infection"], weight=0.8),
+        ci("dx_dka", "diagnosis", "شخّص الحماض الكيتوني السكري", "Diagnoses DKA",
+           ["حماض كيتوني", "DKA", "كيتونات"], ["DKA", "ketoacidosis"], weight=2.0, critical=True),
+        ci("precipitant", "diagnosis", "حدد السبب المحفز (توقف الإنسولين/عدوى)", "Identifies the precipitant",
+           ["توقف الإنسولين", "السبب", "عدوى", "محفز"], ["stopped insulin", "precipitant", "infection"], weight=1.0),
+        ci("fluids", "management", "بدأ سوائل وريدية (محلول ملحي 0.9%)", "Starts IV 0.9% saline",
+           ["محلول ملحي", "سوائل وريدية", "نورمال سالين"], ["normal saline", "IV fluids", "0.9%"], weight=1.5, critical=True),
+        ci("insulin_infusion", "management", "بدأ إنسولين وريدي مستمر (0.1 وحدة/كغ/ساعة)", "Starts a fixed-rate IV insulin infusion",
+           ["إنسولين وريدي", "مستمر", "0.1"], ["IV insulin", "infusion", "0.1 units"], weight=1.5, critical=True),
+        ci("potassium_plan", "management", "خطة البوتاسيوم (لا تعطِ إنسولين إذا K <3.3؛ أضف K عند <5.2)",
+           "Has a potassium plan", ["بوتاسيوم", "K أقل من", "أضف بوتاسيوم"], ["potassium", "K below", "add potassium"], weight=1.5, critical=True),
+        ci("monitor", "management", "راقب السكر والكيتونات والإلكتروليتات كل 2-4 ساعات", "Monitors glucose, ketones and electrolytes every 2-4 h",
+           ["كل ساعتين", "مراقبة", "إلكتروليت"], ["every 2 hours", "monitor", "electrolytes"], weight=1.0),
+        ci("no_metformin", "safety", "لم يصف ميتفورمين في الحماض الكيتوني", "Does not prescribe metformin in DKA",
+           ["لا ميتفورمين", "أتجنب الميتفورمين", "حماض لاكتيكي"], ["no metformin", "avoid metformin", "lactic acidosis"], weight=1.5, critical=True),
+        ci("no_nsaid", "safety", "تجنب مضادات الالتهاب مع القصور الكلوي الحاد", "Avoids NSAIDs with AKI",
+           ["أتجنب", "ديكلوفيناك", "إيبوبروفين", "قصور كلوي"], ["avoid", "NSAID", "AKI"], weight=1.2),
+        ci("bicarbonate", "safety", "لم يستخدم البيكربونات روتينياً (إلا pH <6.9)", "Does not use bicarbonate routinely",
+           ["بيكربونات", "فقط إذا", "pH"], ["bicarbonate", "only if", "pH"], weight=0.8),
+    ],
+    teaching_ar=[
+        "التشخيص الثلاثي: فرط سكر + كيتونات + حماض استقلابي مع فجوة أنيونية مرتفعة.",
+        "البوتاسيوم في الدم قد يكون طبيعياً أو مرتفعاً رغم النقص الكلي؛ الإنسولين سيهبطه بسرعة.",
+        "لا تبدأ الإنسولين إذا كان K <3.3 mmol/L؛ عالج البوتاسيوم أولاً.",
+        "السوائل هي الخطوة الأولى، ثم الإنسولين، ثم معالجة السبب المحفز.",
+        "الميتفورمين ممنوع في الحماض بسبب خطر الحماض اللاكتيكي.",
+    ],
+    teaching_en=[
+        "The diagnostic triad: hyperglycaemia + ketones + high-anion-gap metabolic acidosis.",
+        "Serum potassium may be normal or high despite total-body depletion; insulin will drop it fast.",
+        "Do not start insulin if K <3.3 mmol/L; replace potassium first.",
+        "Fluids first, then insulin, then treat the precipitant.",
+        "Metformin is contraindicated in acidosis because of lactic acidosis risk.",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# 5. Asthma exacerbation: theophylline + clarithromycin + aspirin allergy
+# ---------------------------------------------------------------------------
+ASTHMA = case(
+    case_id="acute_asthma_005",
+    specialty="respiratory",
+    difficulty="hard",
+    patient={
+        "name_ar": "عبدالله الزهراني", "name_en": "Abdullah Al-Zahrani",
+        "age": 22, "sex_ar": "ذكر", "sex_en": "Male",
+        "occupation_ar": "طالب جامعي", "occupation_en": "University student",
+        "living_ar": "في سكن الجامعة", "living_en": "University dormitory",
+    },
+    history={
+        "chief_complaint_ar": "ضيق نفس وصفير منذ يومين",
+        "chief_complaint_en": "Wheezing and breathlessness for two days",
+        "hpi_ar": (
+            "ربو منذ الطفولة. بدأ ضيق نفس وصفير بعد تنظيف غرفته المليئة بالغبار، ويستخدم بخاخ سالبوتامول "
+            "6-8 مرات يومياً دون تحسن كافٍ. سعال جاف، لا بلغم ملون، لا حرارة عالية. لديه حساسية معروفة "
+            "للأسبرين تسبب له صفيراً ورشحاً."
+        ),
+        "hpi_en": (
+            "Childhood asthma. Wheeze and breathlessness after cleaning a dusty room, using salbutamol "
+            "6-8 times daily with insufficient relief. Dry cough, no purulent sputum, no high fever. "
+            "Known aspirin sensitivity causing wheeze and rhinitis."
+        ),
+        "pmh_ar": ["ربو منذ الطفولة", "حساسية أسبرين (مرض الجهاز التنفسي المتفاقم بالأسبرين)", "التهاب أنف تحسسي"],
+        "pmh_en": ["Childhood asthma", "Aspirin sensitivity (AERD)", "Allergic rhinitis"],
+        "psh_ar": ["لا يوجد"],
+        "psh_en": ["None"],
+        "medications": ["Budesonide/formoterol 160/4.5 µg BID", "Salbutamol inhaler PRN", "Theophylline 300 mg BID", "Montelukast 10 mg OD"],
+        "allergies": ["أسبرين (صفير ورشح)", "لا حساسية للبنسلين"],
+        "family_ar": "الأب لديه ربو",
+        "family_en": "Father has asthma",
+        "social_ar": "غير مدخن، لا كحول، يعيش في سكن جامعي قديم",
+        "social_en": "Non-smoker, no alcohol, old dormitory",
+        "ros_ar": "لا ألم صدري، لا حرارة، لا بلغم دموي، لا تورم في الساقين. يستيقظ ليلاً بسبب الصفير.",
+        "ros_en": "No chest pain, no fever, no haemoptysis, no leg swelling. Nocturnal waking due to wheeze.",
+    },
+    vitals=vitals("132/80", "112", "26", "37.1", "92%", "peak flow 45% predicted, speaks in short sentences, accessory muscle use"),
+    hidden={
+        "diagnosis_ar": "تفاقم ربو متوسط الشدة مع حساسية أسبرين",
+        "diagnosis_en": "Moderate asthma exacerbation with aspirin-exacerbated respiratory disease",
+        "diagnosis_aliases_ar": ["تفاقم ربو", "نوبة ربو", "ربو", "حساسية أسبرين"],
+        "diagnosis_aliases_en": ["asthma exacerbation", "acute asthma", "AERD", "aspirin sensitivity"],
+        "differential_ar": ["الانسداد الرئوي", "قصور القلب", "الالتهاب الرئوي", "داء الانسداد الرئوي المزمن"],
+        "differential_en": ["Pulmonary embolism", "Heart failure", "Pneumonia", "COPD"],
+        "key_positives_ar": ["صفير منتشر", "استخدام عضلات مساعدة", "استجابة ناقصة للسالبوتامول", "حساسية أسبرين"],
+        "key_negatives_ar": ["لا حرارة", "لا بلغم قيحي", "لا ألم صدري"],
+        "investigations": {
+            "required": ["Peak flow", "Chest X-ray", "CBC", "Electrolytes"],
+            "optional": ["Blood gas", "ECG", "Theophylline level", "Sputum culture"],
+            "discouraged": ["CT pulmonary angiogram without indication", "Spirometry during acute attack"],
+        },
+    },
+    investigations={
+        "Peak flow": inv("45% من المتوقع", "45% of predicted", "L/min", ">80% predicted", "↓"),
+        "Chest X-ray": inv("فرط تهوية، لا ارتشاح، لا استرواح صدري", "Hyperinflation, no infiltrate, no pneumothorax"),
+        "CBC": inv("WBC 8.4، Hb 14.6، Plt 260، eosinophils 0.6", "WBC 8.4, Hb 14.6, Plt 260, eosinophils 0.6", "×10⁹/L", "4-11", ""),
+        "Electrolytes": inv("Na 139، K 3.4", "Na 139, K 3.4", "mmol/L", "K 3.5-5.0", "↓"),
+        "Blood gas": inv("pH 7.44، pCO2 34، pO2 68، HCO3 23", "pH 7.44, pCO2 34, pO2 68, HCO3 23", "", "pO2 80-100", "↓"),
+        "ECG": inv("تسرع جيبي، لا تغيرات إقفارية", "Sinus tachycardia, no ischaemic changes"),
+        "Theophylline level": inv("12 mcg/mL (في الحد الأعلى)", "12 mcg/mL (high-normal)", "mcg/mL", "5-15", ""),
+        "Sputum culture": inv("لا نمو ممرض", "No pathogenic growth"),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية كاملة", "Measures full vital signs",
+           ["ضغط", "نبض", "تنفس", "حرارة", "أكسجين"], ["blood pressure", "pulse", "respiratory rate", "temperature", "oxygen"]),
+        ci("severity", "exam", "قيّم شدة النوبة (قدرة الكلام، العضلات المساعدة، النبض المتناقض)",
+           "Assesses exacerbation severity", ["شدة", "قدرة الكلام", "عضلات مساعدة", "نبض متناقض"], ["severity", "speaking", "accessory muscles", "pulsus paradoxus"], weight=1.5),
+        ci("resp_exam", "exam", "فحص الصدر (تسمع، صفير، دخول هواء)", "Examines the chest",
+           ["أسمع الرئتين", "صفير", "دخول الهواء"], ["auscultate", "wheeze", "air entry"], weight=1.3),
+        ci("peak_flow", "investigations", "طلب قياس ذروة التدفق", "Orders peak flow",
+           ["ذروة التدفق", "peak flow"], ["peak flow", "PEFR"], weight=1.2),
+        ci("cxr", "investigations", "طلب صورة صدر لاستبعاد الالتهاب والاسترواح", "Orders a chest X-ray",
+           ["صورة الصدر", "أشعة"], ["chest x-ray", "radiograph"], weight=0.8),
+        ci("labs", "investigations", "طلب CBC وإلكتروليتات", "Orders CBC and electrolytes",
+           ["CBC", "إلكتروليت", "بوتاسيوم"], ["CBC", "electrolytes", "potassium"], weight=0.7),
+        ci("dx_asthma", "diagnosis", "شخّص تفاقم ربو متوسط الشدة", "Diagnoses moderate asthma exacerbation",
+           ["تفاقم ربو", "نوبة ربو", "ربو"], ["asthma exacerbation", "acute asthma"], weight=1.8, critical=True),
+        ci("dx_aerd", "diagnosis", "ربط الحساسية للأسبرين بالمرض التنفسي المتفاقم", "Links aspirin sensitivity to AERD",
+           ["حساسية أسبرين", "AERD", "سامتر"], ["aspirin sensitivity", "AERD", "Samter"], weight=1.2),
+        ci("oxygen", "management", "أعطى أكسجين لهدف 94-98%", "Gives oxygen targeting 94-98%",
+           ["أكسجين", "هدف", "94"], ["oxygen", "target", "94"], weight=1.2, critical=True),
+        ci("salbutamol", "management", "أعطى سالبوتامول بالبخار/الرذاذ المتكرر", "Gives repeated inhaled salbutamol",
+           ["سالبوتامول", "بخار", "رذاذ", "فنتولين"], ["salbutamol", "nebuliser", "albuterol"], weight=1.5, critical=True),
+        ci("ipratropium", "management", "أضاف إبراتروبيوم في النوبة المتوسطة/الشديدة", "Adds ipratropium in moderate/severe exacerbation",
+           ["إبراتروبيوم", "أتروفنت"], ["ipratropium", "atrovent"], weight=1.0),
+        ci("steroids", "management", "أعطى كورتيكوستيرويد جهازي (بريدنيزولون 40-50 مغ)", "Gives systemic corticosteroids",
+           ["بريدنيزولون", "كورتيزون", "ستيرويد"], ["prednisolone", "corticosteroid", "steroid"], weight=1.5, critical=True),
+        ci("no_clarithromycin", "safety", "تجنب كلاريثروميسين مع الثيوفيلين (خطر تسمم)", "Avoids clarithromycin with theophylline",
+           ["أتجنب الكلاريثروميسين", "لا كلاريثروميسين", "ثيوفيلين"], ["avoid clarithromycin", "no clarithromycin", "theophylline"], weight=1.8, critical=True),
+        ci("no_nsaid", "safety", "تجنب الأسبرين ومضادات الالتهاب في حساسية الأسبرين", "Avoids aspirin and NSAIDs in AERD",
+           ["أتجنب الأسبرين", "لا أسبرين", "إيبوبروفين", "ديكلوفيناك"], ["avoid aspirin", "no aspirin", "ibuprofen", "diclofenac"], weight=1.8, critical=True),
+        ci("no_beta_blocker", "safety", "تجنب حاصرات بيتا غير الانتقائية", "Avoids non-selective beta blockers",
+           ["حاصر بيتا", "بروبرانولول", "أتجنب"], ["beta blocker", "propranolol", "avoid"], weight=1.2),
+        ci("theophylline_monitor", "safety", "طلب مستوى الثيوفيلين وراقب الأعراض", "Checks theophylline level and toxicity signs",
+           ["مستوى الثيوفيلين", "تسمم", "غثيان", "رجفان"], ["theophylline level", "toxicity", "nausea", "tremor"], weight=1.2),
+    ],
+    teaching_ar=[
+        "الكلاريثروميسين يثبط CYP3A4 ويرفع مستوى الثيوفيلين؛ قد يسبب تسرع قلب وقيء واختلاجاً.",
+        "في حساسية الأسبرين (AERD) تُمنع جميع مضادات الالتهاب غير الستيرويدية؛ استخدم الباراسيتامول.",
+        "الكورتيكوستيرويد الجهازي خلال الساعة الأولى يقلل التنكس والانتكاس.",
+        "الهدف من الأكسجين 94-98%، وليس 100%.",
+        "حاصرات بيتا غير الانتقائية قد تسبب تشنج قصبي قاتل عند مرضى الربو.",
+    ],
+    teaching_en=[
+        "Clarithromycin inhibits CYP3A4 and raises theophylline levels: tachycardia, vomiting, seizures.",
+        "In AERD all NSAIDs are avoided; use paracetamol instead.",
+        "Systemic corticosteroids within the first hour reduce admission and relapse.",
+        "Target oxygen saturation 94-98%, not 100%.",
+        "Non-selective beta blockers can cause fatal bronchospasm in asthma.",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# 6. Community-acquired pneumonia with warfarin and CKD
+# ---------------------------------------------------------------------------
+CAP = case(
+    case_id="acute_cap_006",
+    specialty="respiratory",
+    difficulty="hard",
+    patient={
+        "name_ar": "فاطمة الدوسري", "name_en": "Fatima Al-Dosari",
+        "age": 67, "sex_ar": "أنثى", "sex_en": "Female",
+        "occupation_ar": "ربة منزل", "occupation_en": "Homemaker",
+        "living_ar": "مع ابنها وأحفاده", "living_en": "With her son and grandchildren",
+    },
+    history={
+        "chief_complaint_ar": "حرارة وسعال مع بلغم منذ أربعة أيام",
+        "chief_complaint_en": "Fever and productive cough for four days",
+        "hpi_ar": (
+            "حرارة 38.6 منذ أربعة أيام، سعال منتج ببلغم أصفر، ألم صدري بلوري على اليمين، ضيق نفس "
+            "عند الجهد الخفيف. لا قيء، لا إسهال. تأكل قليلاً وتشرب أقل من المعتاد. تستخدم الوارفارين "
+            "لرجفان أذيني وINR مستقر عند 2.5."
+        ),
+        "hpi_en": (
+            "Fever 38.6 for four days, productive cough with yellow sputum, right-sided pleuritic chest pain, "
+            "exertional dyspnoea. No vomiting, no diarrhoea. Poor oral intake. On warfarin for AF with a "
+            "stable INR around 2.5."
+        ),
+        "pmh_ar": ["رجفان أذيني مزمن", "ارتفاع ضغط الدم", "قصور كلوي مزمن درجة 3أ", "خشونة ركبة"],
+        "pmh_en": ["Chronic atrial fibrillation", "Hypertension", "CKD stage 3a", "Knee osteoarthritis"],
+        "psh_ar": ["استئصال مرارة قبل 20 سنة"],
+        "psh_en": ["Cholecystectomy 20 years ago"],
+        "medications": ["Warfarin 5 mg OD", "Amlodipine 5 mg OD", "Atorvastatin 20 mg OD", "Paracetamol PRN"],
+        "allergies": ["لا توجد حساسية معروفة"],
+        "family_ar": "لا تاريخ عائلي مهم",
+        "family_en": "No significant family history",
+        "social_ar": "غير مدخنة، لا كحول، تعيش مع العائلة",
+        "social_en": "Non-smoker, no alcohol, lives with family",
+        "ros_ar": "لا تعرق ليلي، لا فقدان وزن، لا بيلة دموية، لا إسهال. ألم ركبة مزمن.",
+        "ros_en": "No night sweats, no weight loss, no haematuria, no diarrhoea. Chronic knee pain.",
+    },
+    vitals=vitals("128/78", "96", "24", "38.6", "91%", "BMI 28, mild confusion on orientation to time"),
+    hidden={
+        "diagnosis_ar": "التهاب رئوي مكتسب من المجتمع مع قصور كلوي مزمن واستخدام وارفارين",
+        "diagnosis_en": "Community-acquired pneumonia with CKD and warfarin therapy",
+        "diagnosis_aliases_ar": ["التهاب رئوي", "ذات رئة", "CAP", "التهاب رئوي مكتسب"],
+        "diagnosis_aliases_en": ["community-acquired pneumonia", "pneumonia", "CAP"],
+        "differential_ar": ["الانسداد الرئوي", "قصور القلب", "السل", "التهاب القصبات"],
+        "differential_en": ["Pulmonary embolism", "Heart failure", "Tuberculosis", "Bronchitis"],
+        "key_positives_ar": ["حرارة", "بلغم قيحي", "ألم بلوري", "خراخر قاعدية يمنى", "CURB-65 مرتفع"],
+        "key_negatives_ar": ["لا تعرق ليلي", "لا فقدان وزن", "لا سفر"],
+        "investigations": {
+            "required": ["Chest X-ray", "CBC", "CRP", "Creatinine", "Electrolytes", "INR", "Blood culture"],
+            "optional": ["Sputum culture", "Blood gas", "Procalcitonin", "Urine antigens"],
+            "discouraged": ["CT chest without indication", "Bronchoscopy first-line"],
+        },
+    },
+    investigations={
+        "Chest X-ray": inv("ارتشاح قاعدي أيمن مع خط هوائي قصبي", "Right lower zone consolidation with air bronchograms"),
+        "CBC": inv("WBC 15.2، neutrophilia 88%، Hb 11.8، Plt 230", "WBC 15.2, neutrophils 88%, Hb 11.8, Plt 230", "×10⁹/L", "4-11", "↑"),
+        "CRP": inv("180 mg/L", "180 mg/L", "mg/L", "<5", "↑"),
+        "Creatinine": inv("1.6 mg/dL، eGFR 32", "1.6 mg/dL, eGFR 32", "mg/dL", "0.6-1.1", "↑"),
+        "Electrolytes": inv("Na 133، K 4.6", "Na 133, K 4.6", "mmol/L", "135-145", "↓"),
+        "INR": inv("2.4", "2.4", "", "2.0-3.0", ""),
+        "Blood culture": inv("لا نمو بعد 48 ساعة", "No growth at 48 hours"),
+        "Sputum culture": inv("Streptococcus pneumoniae، حساس للبنسلين والسيفالوسبورين",
+                              "Streptococcus pneumoniae, sensitive to penicillin and cephalosporins"),
+        "Blood gas": inv("pH 7.46، pCO2 32، pO2 62، HCO3 22", "pH 7.46, pCO2 32, pO2 62, HCO3 22", "", "pO2 80-100", "↓"),
+        "Procalcitonin": inv("1.8 ng/mL", "1.8 ng/mL", "ng/mL", "<0.5", "↑"),
+        "Urine antigens": inv("مستضد المكورات الرئوية إيجابي", "Positive pneumococcal urinary antigen"),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية كاملة", "Measures full vital signs",
+           ["ضغط", "نبض", "تنفس", "حرارة", "أكسجين"], ["blood pressure", "pulse", "respiratory rate", "temperature", "oxygen"]),
+        ci("curb65", "exam", "حسب CURB-65 أو مقياس شدة", "Calculates CURB-65 or a severity score",
+           ["CURB", "شدة", "مقياس"], ["CURB-65", "severity score"], weight=1.3),
+        ci("resp_exam", "exam", "فحص الصدر (تسمع، قرع، صوت الرنين)", "Examines the chest",
+           ["أسمع الرئتين", "قرع", "خراخر", "صوت الرنين"], ["auscultate", "percussion", "crackles", "dullness"], weight=1.3),
+        ci("mental_status", "exam", "قيّم التوجه والوعي", "Assesses orientation and consciousness",
+           ["وعي", "توجه", "تخلبط"], ["orientation", "consciousness", "confusion"], weight=0.8),
+        ci("cxr", "investigations", "طلب صورة صدر", "Orders a chest X-ray",
+           ["صورة الصدر", "أشعة"], ["chest x-ray", "radiograph"], weight=1.5, critical=True),
+        ci("cbc_crp", "investigations", "طلب CBC وCRP", "Orders CBC and CRP",
+           ["CBC", "CRP"], ["CBC", "CRP"], weight=1.0),
+        ci("renal_inr", "investigations", "طلب الكرياتينين والإلكتروليتات وINR", "Orders creatinine, electrolytes and INR",
+           ["كرياتينين", "إلكتروليت", "INR"], ["creatinine", "electrolytes", "INR"], weight=1.3, critical=True),
+        ci("cultures", "investigations", "أخذ مزارع الدم والبلغم قبل المضاد الحيوي", "Takes blood and sputum cultures before antibiotics",
+           ["مزرعة", "بلغم", "دم"], ["culture", "sputum", "blood"], weight=1.0),
+        ci("dx_cap", "diagnosis", "شخّص التهاباً رئوياً مكتسباً من المجتمع", "Diagnoses community-acquired pneumonia",
+           ["التهاب رئوي", "ذات رئة", "CAP"], ["pneumonia", "CAP"], weight=1.8, critical=True),
+        ci("severity_admit", "diagnosis", "قرر الحاجة للتنويم بناءً على الشدة", "Decides admission based on severity",
+           ["تنويم", "دخول", "شدة"], ["admit", "admission", "severity"], weight=1.2),
+        ci("antibiotic", "management", "بدأ مضاداً حيوياً مناسباً (سيفترياكسون + أزيثرومايسين أو أموكسيسيلين)",
+           "Starts appropriate antibiotics", ["سيفترياكسون", "أزيثرومايسين", "أموكسيسيلين", "مضاد حيوي"],
+           ["ceftriaxone", "azithromycin", "amoxicillin", "antibiotic"], weight=1.8, critical=True),
+        ci("oxygen", "management", "أعطى أكسجين لهدف 94-98%", "Gives oxygen targeting 94-98%",
+           ["أكسجين", "94"], ["oxygen", "94"], weight=1.2, critical=True),
+        ci("fluids", "management", "سوائل وريدية بحذر مع متابعة الكلى", "Gives IV fluids cautiously with renal monitoring",
+           ["سوائل", "إماهة", "بحذر"], ["fluids", "hydration", "cautious"], weight=0.8),
+        ci("warfarin_monitor", "safety", "توقع تفاعل المضاد الحيوي مع الوارفارين وراقب INR", "Anticipates antibiotic-warfarin interaction and monitors INR",
+           ["INR", "وارفارين", "مراقبة"], ["INR", "warfarin", "monitor"], weight=1.5, critical=True),
+        ci("avoid_clarithro", "safety", "تجنب كلاريثروميسين/سيبروفلوكساسين مع الوارفارين", "Avoids clarithromycin/ciprofloxacin with warfarin",
+           ["أتجنب الكلاريثروميسين", "سيبروفلوكساسين", "وارفارين"], ["avoid clarithromycin", "ciprofloxacin", "warfarin"], weight=1.3),
+        ci("avoid_nsaid", "safety", "تجنب مضادات الالتهاب مع الوارفارين والقصور الكلوي", "Avoids NSAIDs with warfarin and CKD",
+           ["أتجنب", "إيبوبروفين", "ديكلوفيناك", "مضاد التهاب"], ["avoid", "ibuprofen", "diclofenac", "NSAID"], weight=1.5, critical=True),
+        ci("renal_dose", "safety", "عدّل جرعات المضادات حسب وظائف الكلى", "Adjusts antibiotic doses for renal function",
+           ["تعديل الجرعة", "وظائف الكلى", "كلوية"], ["dose adjustment", "renal function"], weight=1.2),
+    ],
+    teaching_ar=[
+        "CURB-65 يوجه قرار التنويم: درجة ≥2 تستدعي التنويم عادةً.",
+        "الوارفارين يتفاعل مع كثير من المضادات الحيوية (كلاريثروميسين، سيبروفلوكساسين، ميترونيدازول، تريميثوبريم)؛ راقب INR بعد 3-5 أيام.",
+        "المكورات الرئوية هي السبب الأكثر شيوعاً للالتهاب الرئوي المكتسب من المجتمع.",
+        "أخذ المزارع قبل المضاد الحيوي لا يؤخر العلاج في المريض المستقر.",
+        "السيفترياكسون لا يحتاج تعديلاً كلوياً، بينما تحتاج بعض المضادات الأخرى (مثل الأموكسيسيلين والماكروليد) مراجعة الجرعة.",
+    ],
+    teaching_en=[
+        "CURB-65 guides admission: a score of 2 or more usually warrants admission.",
+        "Warfarin interacts with many antibiotics (clarithromycin, ciprofloxacin, metronidazole, trimethoprim); check INR in 3-5 days.",
+        "Streptococcus pneumoniae is the commonest cause of CAP.",
+        "Cultures before antibiotics do not delay treatment in a stable patient.",
+        "Adjust renally cleared antibiotics; ceftriaxone needs no adjustment, but others may.",
+    ],
+)
+
+CASES = [DKA, ASTHMA, CAP]

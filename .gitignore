@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+*.nbconvert.ipynb
+
+# بيانات ومخرجات (تعيش على Drive وليست في git)
+data/
+outputs/
+*.safetensors
+*.gguf
+*.pt
+*.bin
+
+# أسرار وبيئة
+.env
+.env.*
+secrets.json
+
+# أدوات
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

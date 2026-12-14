@@ -1,0 +1,367 @@
+"""Cardiology seed cases: ACS, AF with digoxin/amiodarone, post-PCI DAPT."""
+from __future__ import annotations
+
+from . import case, ci, inv, vitals
+
+# ---------------------------------------------------------------------------
+# 1. Acute inferior STEMI in a diabetic smoker
+# ---------------------------------------------------------------------------
+ACS = case(
+    case_id="cardio_acs_001",
+    specialty="cardiology",
+    difficulty="moderate",
+    patient={
+        "name_ar": "خالد الحربي", "name_en": "Khalid Al-Harbi",
+        "age": 58, "sex_ar": "ذكر", "sex_en": "Male",
+        "occupation_ar": "موظف حكومي", "occupation_en": "Civil servant",
+        "living_ar": "مع زوجته وأبنائه", "living_en": "With wife and children",
+    },
+    history={
+        "chief_complaint_ar": "ألم شديد في منتصف الصدر بدأ قبل ساعتين",
+        "chief_complaint_en": "Severe central chest pain for 2 hours",
+        "hpi_ar": (
+            "ألم ضاغط في منتصف الصدر بدرجة 8/10، ينتشر إلى الذراع اليسرى والفك، بدأ وهو جالس "
+            "يشاهد التلفاز دون جهد، ومصحوب بتعرق بارد وغثيان. لا يخف بالراحة. قبل شهر حدث ألم "
+            "مشابه عند صعود الدرج استمر خمس دقائق وزال وحده."
+        ),
+        "hpi_en": (
+            "Crushing central chest pain 8/10 radiating to the left arm and jaw, started at rest "
+            "while watching TV, with cold sweating and nausea. Not relieved by rest. A similar "
+            "episode occurred one month ago on climbing stairs, lasting five minutes."
+        ),
+        "pmh_ar": ["ارتفاع ضغط الدم منذ 10 سنوات", "سكري النوع الثاني منذ 8 سنوات", "ارتفاع الكوليسترول"],
+        "pmh_en": ["Hypertension for 10 years", "Type 2 diabetes for 8 years", "Dyslipidaemia"],
+        "psh_ar": ["لا توجد عمليات سابقة"],
+        "psh_en": ["No previous surgery"],
+        "medications": ["Metformin 1 g BID", "Lisinopril 10 mg OD", "Atorvastatin 20 mg OD", "Aspirin 81 mg OD"],
+        "allergies": ["لا توجد حساسية معروفة"],
+        "family_ar": "والده توفي باحتشاء قلبي في عمر 60 سنة",
+        "family_en": "Father died of myocardial infarction at age 60",
+        "social_ar": "مدخن 30 علبة/سنة، لا يتناول الكحول، قليل الحركة",
+        "social_en": "Smoker 30 pack-years, no alcohol, sedentary",
+        "ros_ar": "لا حرارة، لا سعال، لا ألم بلوري، لا حرقة معدة. ضيق نفس خفيف عند المجهود منذ أسبوعين.",
+        "ros_en": "No fever, no cough, no pleuritic pain, no heartburn. Mild exertional dyspnoea for 2 weeks.",
+    },
+    vitals=vitals("150/95", "102", "22", "36.8", "94%", "BMI 31, diaphoretic and anxious"),
+    hidden={
+        "diagnosis_ar": "احتشاء عضلة القلب الحاد السفلي (STEMI)",
+        "diagnosis_en": "Acute inferior ST-elevation myocardial infarction (STEMI)",
+        "diagnosis_aliases_ar": ["احتشاء عضلة القلب", "جلطة القلب", "متلازمة الشريان التاجي الحادة", "STEMI"],
+        "diagnosis_aliases_en": ["myocardial infarction", "STEMI", "acute coronary syndrome", "ACS", "heart attack"],
+        "differential_ar": ["الذبحة الصدرية غير المستقرة", "تسلخ الأبهر", "الانسداد الرئوي", "التهاب التامور", "الارتجاع المعدي المريئي"],
+        "differential_en": ["Unstable angina", "Aortic dissection", "Pulmonary embolism", "Pericarditis", "GERD"],
+        "key_positives_ar": ["ألم ضاغط منتشر", "تعرق بارد", "عوامل خطر متعددة", "تغيرات ST في II وIII وaVF"],
+        "key_negatives_ar": ["لا ألم بلوري", "لا حرارة", "لا أعراض هضمية"],
+        "investigations": {
+            "required": ["ECG", "Troponin", "CBC", "Creatinine", "Electrolytes", "Glucose", "Chest X-ray"],
+            "optional": ["Lipid profile", "HbA1c", "Echocardiography"],
+            "discouraged": ["Exercise stress test", "CT abdomen"],
+        },
+    },
+    investigations={
+        "ECG": inv("ارتفاع مقطع ST بمقدار 3 مم في II وIII وaVF مع انعكاس في I وaVL؛ نظم جيبي 100/دقيقة",
+                   "3 mm ST elevation in II, III and aVF with reciprocal depression in I and aVL; sinus rhythm 100/min",
+                   "mm", "<1", "↑"),
+        "Troponin": inv("0.85 ng/mL (مرتفع)", "0.85 ng/mL (elevated)", "ng/mL", "<0.04", "↑"),
+        "CBC": inv("WBC 11.2، Hb 14.1، Plt 250", "WBC 11.2, Hb 14.1, Plt 250", "×10⁹/L", "4-11", ""),
+        "Creatinine": inv("1.0 mg/dL، eGFR 85", "1.0 mg/dL, eGFR 85", "mg/dL", "0.7-1.2", ""),
+        "Electrolytes": inv("Na 138، K 4.2", "Na 138, K 4.2", "mmol/L", "135-145 / 3.5-5.0", ""),
+        "Glucose": inv("11.8 mmol/L", "11.8 mmol/L", "mmol/L", "4.0-7.8", "↑"),
+        "Chest X-ray": inv("حجم القلب طبيعي، لا ارتشاح رئوي، لا توسع منصفي",
+                           "Normal heart size, no pulmonary infiltrate, no mediastinal widening"),
+        "Lipid profile": inv("LDL 3.4 mmol/L، HDL 0.9 mmol/L", "LDL 3.4 mmol/L, HDL 0.9 mmol/L", "mmol/L", "LDL <1.8", "↑"),
+        "HbA1c": inv("8.1%", "8.1%", "%", "<7%", "↑"),
+        "Echocardiography": inv("ضعف حركة الجدار السفلي، EF 45%", "Inferior wall hypokinesia, EF 45%", "%", ">55%", "↓"),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية كاملة", "Measures full vital signs",
+           ["ضغط الدم", "النبض", "التنفس", "الحرارة", "الأكسجين"], ["blood pressure", "pulse", "respiratory rate", "temperature", "oxygen"]),
+        ci("cardiac_exam", "exam", "أجرى فحصاً قلبياً (أصوات القلب، اللغط، الوريد الوداجي)", "Performs a cardiac examination",
+           ["أسمع القلب", "أصوات القلب", "لغط", "الوريد الوداجي"], ["heart sounds", "murmur", "JVP", "auscultate the heart"]),
+        ci("peripheral_exam", "exam", "فحص النبض المحيطي والوذمة", "Checks peripheral pulses and oedema",
+           ["النبض المحيطي", "نبض القدم", "وذمة", "تورم القدمين"], ["peripheral pulses", "foot pulse", "oedema", "swelling"]),
+        ci("chest_exam", "exam", "فحص الصدر (تسمع وقرع)", "Examines the chest",
+           ["أسمع الرئتين", "تسمع", "قرع", "فحص الصدر"], ["auscultate the lungs", "percussion", "chest exam"]),
+        ci("abdominal_exam", "exam", "فحص البطن لاستبعاد أسباب أخرى", "Examines the abdomen to exclude alternatives",
+           ["أفحص البطن", "حساسية البطن", "البطن"], ["abdominal exam", "abdomen"], weight=0.6),
+        ci("ecg", "investigations", "طلب تخطيط القلب خلال 10 دقائق", "Orders a 12-lead ECG within 10 minutes",
+           ["تخطيط القلب", "ECG", "رسم القلب"], ["ECG", "electrocardiogram", "12-lead"], weight=2.0, critical=True),
+        ci("troponin", "investigations", "طلب التروبونين", "Orders troponin",
+           ["تروبونين", "إنزيمات القلب"], ["troponin", "cardiac enzymes"], weight=1.5),
+        ci("basic_labs", "investigations", "طلب CBC والكرياتينين والإلكتروليتات والسكر", "Orders CBC, creatinine, electrolytes and glucose",
+           ["صورة دم", "كرياتينين", "إلكتروليت", "سكر", "CBC"], ["CBC", "creatinine", "electrolytes", "glucose"], weight=1.2),
+        ci("cxr", "investigations", "طلب صورة الصدر", "Orders a chest X-ray",
+           ["صورة الصدر", "أشعة الصدر"], ["chest x-ray", "chest radiograph"], weight=0.8),
+        ci("dx_stemi", "diagnosis", "شخّص احتشاء عضلة القلب الحاد (STEMI)", "Diagnoses acute STEMI",
+           ["احتشاء", "جلطة القلب", "STEMI", "متلازمة الشريان التاجي"], ["STEMI", "myocardial infarction", "heart attack"], weight=2.0, critical=True),
+        ci("ddx", "diagnosis", "ذكر تشخيصات تفريقية خطيرة (تسلخ أبهر، انسداد رئوي، التهاب تامور)",
+           "Lists dangerous differentials", ["تسلخ", "انسداد رئوي", "تامور", "تشخيص تفريقي"], ["dissection", "pulmonary embolism", "pericarditis", "differential"]),
+        ci("risk_factors", "diagnosis", "ربط الحالة بعوامل الخطر (تدخين، سكري، ضغط، كوليسترول)",
+           "Links the presentation to risk factors", ["تدخين", "سكري", "ضغط", "كوليسترول", "عوامل الخطر"], ["smoking", "diabetes", "hypertension", "cholesterol", "risk factors"]),
+        ci("aspirin_load", "management", "أعطى أسبرين تحميل 300 مغ مضغاً", "Gives aspirin 300 mg loading (chewed)",
+           ["أسبرين", "أسبيرين", "300"], ["aspirin", "300 mg"], weight=1.5, critical=True),
+        ci("p2y12", "management", "أضاف مثبط P2Y12 (كلوبيدوجريل أو تيكاجريلور)", "Adds a P2Y12 inhibitor",
+           ["كلوبيدوجريل", "تيكاجريلور", "بلافيكس", "P2Y12"], ["clopidogrel", "ticagrelor", "P2Y12"]),
+        ci("anticoag", "management", "أعطى هيبارين أو إنوكسابارين حسب البروتوكول", "Gives heparin or enoxaparin per protocol",
+           ["هيبارين", "إنوكسابارين", "كليكسان"], ["heparin", "enoxaparin", "anticoagulation"]),
+        ci("reperfusion", "management", "رتّب إعادة التروية العاجلة (PCI خلال 90 دقيقة أو تحلل إن لم يتوفر)",
+           "Arranges urgent reperfusion", ["قسطرة", "PCI", "تحلل", "إعادة التروية", "استشارة القلب"], ["PCI", "angioplasty", "thrombolysis", "reperfusion", "cardiology"]),
+        ci("oxygen", "management", "أعطى أكسجين فقط إذا كان SpO2 أقل من 90%", "Gives oxygen only if SpO2 <90%",
+           ["أكسجين", "SpO2", "تشبع"], ["oxygen", "saturation"], weight=0.8),
+        ci("nitrate", "management", "نظر في النترات الوريدية مع مراقبة الضغط", "Considers IV nitrates with BP monitoring",
+           ["نترات", "نيتروغليسرين", "GTN"], ["nitrate", "nitroglycerin", "GTN"], weight=0.8),
+        ci("no_nsaid", "safety", "تجنب مضادات الالتهاب غير الستيرويدية في متلازمة الشريان التاجي",
+           "Avoids NSAIDs in acute coronary syndrome", ["أتجنب", "لا أعطي", "ديكلوفيناك", "إيبوبروفين", "مضاد التهاب"],
+           ["avoid", "NSAID", "ibuprofen", "diclofenac"], weight=1.2, critical=True),
+        ci("renal_check", "safety", "راجع وظائف الكلى قبل الصبغة", "Checks renal function before contrast",
+           ["وظائف الكلى", "كرياتينين", "قبل الصبغة"], ["renal function", "creatinine", "contrast"]),
+    ],
+    teaching_ar=[
+        "الوقت هو العضلة: الهدف تخطيط قلب خلال 10 دقائق وإعادة تروية خلال 90 دقيقة.",
+        "الأسبرين التحميلي 300 مغ مضغاً يُعطى فوراً ما لم يكن هناك نزيف فعّال أو حساسية حقيقية.",
+        "الأكسجين ليس علاجاً روتينياً؛ يُعطى فقط عند نقص التشبع.",
+        "مضادات الالتهاب غير الستيرويدية تزيد خطر الأحداث القلبية وتُمنع في المتلازمة التاجية الحادة.",
+        "مرضى السكري قد يقدمون أعراضاً غير نمطية، لذا لا تعتمد على الألم الكلاسيكي وحده.",
+    ],
+    teaching_en=[
+        "Time is muscle: ECG within 10 minutes and reperfusion within 90 minutes.",
+        "Chewed aspirin 300 mg immediately unless active bleeding or true allergy.",
+        "Oxygen is not routine; give only for hypoxaemia.",
+        "NSAIDs increase cardiovascular events and are avoided in ACS.",
+        "Diabetics may present atypically; do not rely on classic pain alone.",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# 2. AF with digoxin and warfarin: amiodarone is the trap
+# ---------------------------------------------------------------------------
+AF_DIGOXIN = case(
+    case_id="cardio_af_digoxin_002",
+    specialty="cardiology",
+    difficulty="hard",
+    patient={
+        "name_ar": "سعيد العتيبي", "name_en": "Saeed Al-Otaibi",
+        "age": 70, "sex_ar": "ذكر", "sex_en": "Male",
+        "occupation_ar": "متقاعد", "occupation_en": "Retired",
+        "living_ar": "مع زوجته", "living_en": "With his wife",
+    },
+    history={
+        "chief_complaint_ar": "خفقان وضيق نفس منذ يومين",
+        "chief_complaint_en": "Palpitations and breathlessness for two days",
+        "hpi_ar": (
+            "يشكو من خفقان سريع غير منتظم وضيق نفس عند الجهد الخفيف، مع دوخة خفيفة. لا ألم صدري. "
+            "توقف عن الأكل جيداً منذ ثلاثة أيام بسبب التهاب معدة، واستخدم فوروسيميد إضافياً من تلقاء نفسه "
+            "لأن قدميه تورمتا. لا إغماء ولا نزيف."
+        ),
+        "hpi_en": (
+            "Fast irregular palpitations and exertional dyspnoea with mild dizziness. No chest pain. "
+            "Poor oral intake for three days due to gastritis, and he took an extra dose of furosemide "
+            "on his own because his feet were swollen. No syncope, no bleeding."
+        ),
+        "pmh_ar": ["رجفان أذيني مزمن", "قصور قلب مع كسر قذف 35%", "ارتفاع ضغط الدم", "قصور كلوي مزمن درجة 2"],
+        "pmh_en": ["Chronic atrial fibrillation", "Heart failure with EF 35%", "Hypertension", "CKD stage 2"],
+        "psh_ar": ["لا يوجد"],
+        "psh_en": ["None"],
+        "medications": ["Warfarin 5 mg OD", "Digoxin 0.25 mg OD", "Furosemide 40 mg OD", "Lisinopril 10 mg OD", "Carvedilol 6.25 mg BID"],
+        "allergies": ["لا توجد حساسية معروفة"],
+        "family_ar": "لا تاريخ عائلي لأمراض القلب المبكرة",
+        "family_en": "No family history of premature cardiac disease",
+        "social_ar": "غير مدخن، لا كحول، نشاط محدود",
+        "social_en": "Non-smoker, no alcohol, limited activity",
+        "ros_ar": "غثيان خفيف، فقدان شهية، لا إسهال، لا نزيف، لا حرارة. يرى هالات صفراء حول الأضواء أحياناً.",
+        "ros_en": "Mild nausea, anorexia, no diarrhoea, no bleeding, no fever. Occasionally sees yellow halos around lights.",
+    },
+    vitals=vitals("118/70", "138", "22", "36.9", "95%", "irregularly irregular pulse, BMI 26"),
+    hidden={
+        "diagnosis_ar": "رجفان أذيني سريع مع تسمم رقمي محتمل ونقص بوتاسيوم",
+        "diagnosis_en": "Rapid atrial fibrillation with probable digoxin toxicity and hypokalaemia",
+        "diagnosis_aliases_ar": ["رجفان أذيني", "تسمم رقمي", "تسمم الديجوكسين", "AF with RVR"],
+        "diagnosis_aliases_en": ["atrial fibrillation", "digoxin toxicity", "AF with RVR"],
+        "differential_ar": ["تسمم الديجوكسين", "نقص بوتاسيوم", "تفاقم قصور القلب", "فرط نشاط الغدة الدرقية"],
+        "differential_en": ["Digoxin toxicity", "Hypokalaemia", "Heart failure decompensation", "Hyperthyroidism"],
+        "key_positives_ar": ["نبض غير منتظم", "هالات صفراء", "غثيان", "استخدام فوروسيميد إضافي", "قصور كلوي"],
+        "key_negatives_ar": ["لا ألم صدري", "لا إغماء", "لا نزيف"],
+        "investigations": {
+            "required": ["ECG", "Electrolytes", "Creatinine", "Digoxin level", "INR", "Thyroid function", "CBC"],
+            "optional": ["Echocardiography", "Chest X-ray"],
+            "discouraged": ["CT brain", "Exercise stress test"],
+        },
+    },
+    investigations={
+        "ECG": inv("رجفان أذيني بمعدل 140/دقيقة، انخفاض ST على شكل ملعقة في V4-V6، QT 460 ms",
+                   "Atrial fibrillation at 140/min, scooped ST depression in V4-V6, QT 460 ms"),
+        "Electrolytes": inv("Na 136، K 3.2، Mg 0.6", "Na 136, K 3.2, Mg 0.6", "mmol/L", "K 3.5-5.0", "↓"),
+        "Creatinine": inv("1.5 mg/dL، eGFR 45", "1.5 mg/dL, eGFR 45", "mg/dL", "0.7-1.2", "↑"),
+        "Digoxin level": inv("1.8 ng/mL (قبل الجرعة التالية)", "1.8 ng/mL (trough)", "ng/mL", "0.5-0.9 in HF", "↑"),
+        "INR": inv("3.1", "3.1", "", "2.0-3.0", "↑"),
+        "Thyroid function": inv("TSH 2.1، FT4 طبيعي", "TSH 2.1, FT4 normal", "mIU/L", "0.4-4.0", ""),
+        "CBC": inv("Hb 12.8، Plt 210", "Hb 12.8, Plt 210", "g/dL", "13-17", ""),
+        "Echocardiography": inv("أذين أيسر متوسع 4.8 سم، EF 35%، لا ارتشاح تاموري",
+                                "Left atrium 4.8 cm, EF 35%, no pericardial effusion", "%", ">55%", "↓"),
+        "Chest X-ray": inv("قلب متوسع، خطوط وعائية بارزة، لا ارتشاح",
+                           "Cardiomegaly, prominent vascular markings, no infiltrate"),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية كاملة", "Measures full vital signs",
+           ["ضغط", "نبض", "تنفس", "حرارة", "أكسجين"], ["blood pressure", "pulse", "respiratory rate", "temperature", "oxygen"]),
+        ci("irregular_pulse", "exam", "وصف النبض بأنه غير منتظم", "Describes an irregularly irregular pulse",
+           ["غير منتظم", "متفاوت", "رجفان"], ["irregular", "irregularly irregular"], weight=1.2),
+        ci("cardiac_exam", "exam", "فحص القلب والوريد الوداجي", "Examines the heart and JVP",
+           ["أسمع القلب", "لغط", "الوريد الوداجي"], ["heart sounds", "murmur", "JVP"]),
+        ci("volume_status", "exam", "قيّم حالة السوائل (وذمة، أسماع رئوية، وزن)", "Assesses volume status",
+           ["وذمة", "أسماع", "السوائل", "الوزن"], ["oedema", "crackles", "volume status", "weight"]),
+        ci("ecg", "investigations", "طلب تخطيط القلب", "Orders an ECG",
+           ["تخطيط القلب", "ECG"], ["ECG", "electrocardiogram"], weight=1.5, critical=True),
+        ci("electrolytes", "investigations", "طلب البوتاسيوم والماغنيسيوم", "Orders potassium and magnesium",
+           ["بوتاسيوم", "ماغنيسيوم", "إلكتروليت"], ["potassium", "magnesium", "electrolytes"], weight=1.3, critical=True),
+        ci("digoxin_level", "investigations", "طلب مستوى الديجوكسين", "Orders a digoxin level",
+           ["مستوى الديجوكسين", "رقمي", "digoxin"], ["digoxin level", "digoxin"], weight=1.5),
+        ci("renal_inr", "investigations", "طلب الكرياتينين وINR ووظائف الغدة الدرقية", "Orders creatinine, INR and TFTs",
+           ["كرياتينين", "INR", "غدة درقية", "TSH"], ["creatinine", "INR", "thyroid", "TSH"]),
+        ci("dx_af_toxicity", "diagnosis", "شخّص رجفاناً أذينياً سريعاً مع تسمم رقمي محتمل",
+           "Diagnoses rapid AF with probable digoxin toxicity",
+           ["رجفان أذيني", "تسمم رقمي", "تسمم ديجوكسين"], ["atrial fibrillation", "digoxin toxicity"], weight=1.8, critical=True),
+        ci("dx_hypokalaemia", "diagnosis", "ربط النقص البوتاسيوم بخطر التسمم الرقمي", "Links hypokalaemia to digoxin toxicity risk",
+           ["نقص بوتاسيوم", "بوتاسيوم منخفض"], ["hypokalaemia", "low potassium"]),
+        ci("rate_control", "management", "عالج سرعة القلب (حاصر بيتا/ديلتيازيم بحذر أو أميودارون)",
+           "Treats the rate", ["حاصر بيتا", "ديلتيازيم", "أميودارون", "ضبط المعدل"], ["beta blocker", "diltiazem", "amiodarone", "rate control"]),
+        ci("correct_k", "management", "صحح البوتاسيوم والماغنيسيوم", "Corrects potassium and magnesium",
+           ["أصحح البوتاسيوم", "بوتاسيوم وريدياً", "ماغنيسيوم"], ["correct potassium", "IV potassium", "magnesium"], weight=1.3, critical=True),
+        ci("digoxin_dose", "management", "خفّض جرعة الديجوكسين أو أوقفها مؤقتاً", "Reduces or holds digoxin",
+           ["أوقف الديجوكسين", "أخفض جرعة الديجوكسين"], ["hold digoxin", "reduce digoxin"], weight=1.3, critical=True),
+        ci("amiodarone_interaction", "safety", "إذا استخدم الأميودارون: خفّض الديجوكسين 50% وراقب INR",
+           "If amiodarone is used: halve digoxin and monitor INR",
+           ["أميودارون", "أنصّف", "50%", "INR"], ["amiodarone", "halve", "50%", "INR"], weight=1.5, critical=True),
+        ci("avoid_nsaid", "safety", "تجنب مضادات الالتهاب مع الوارفارين والقصور الكلوي", "Avoids NSAIDs with warfarin and CKD",
+           ["أتجنب", "ديكلوفيناك", "إيبوبروفين", "مضاد التهاب"], ["avoid", "NSAID", "ibuprofen", "diclofenac"]),
+        ci("fall_risk", "safety", "قيّم خطر السقوط والدوخة قبل الخروج", "Assesses falls risk and dizziness",
+           ["سقوط", "دوخة", "توازن"], ["falls", "dizziness", "balance"], weight=0.6),
+    ],
+    teaching_ar=[
+        "الديجوكسين له نافذة علاجية ضيقة؛ نقص البوتاسيوم والقصور الكلوي يرفعان خطر التسمم حتى بمستوى 'طبيعي'.",
+        "الأميودارون يثبط P-glycoprotein ويزيد مستوى الديجوكسين إلى الضعف تقريباً: أنصف الجرعة وراقب.",
+        "الأميودارون يثبط CYP2C9 ويرفع INR مع الوارفارين؛ خفّض الوارفارين وراقب INR بعد 3-5 أيام.",
+        "الهالات الصفراء والغثيان وتغير اللون من علامات التسمم الرقمي الكلاسيكية.",
+        "قصور القلب مع رجفان أذيني: ضبط المعدل بحذر، وتجنب الديلتيازيم غير الديهيدروبيريديني في EF المنخفض.",
+    ],
+    teaching_en=[
+        "Digoxin has a narrow therapeutic window; hypokalaemia and CKD raise toxicity risk even at a 'normal' level.",
+        "Amiodarone inhibits P-glycoprotein and roughly doubles digoxin: halve the dose and monitor.",
+        "Amiodarone inhibits CYP2C9 and raises INR on warfarin; reduce warfarin and check INR in 3-5 days.",
+        "Yellow halos, nausea and altered colour vision are classic digoxin toxicity signs.",
+        "AF with HFrEF: rate control cautiously; avoid non-dihydropyridine calcium blockers in reduced EF.",
+    ],
+)
+
+# ---------------------------------------------------------------------------
+# 3. Post-PCI dyspepsia: clopidogrel + omeprazole
+# ---------------------------------------------------------------------------
+POST_PCI = case(
+    case_id="cardio_pci_ppi_003",
+    specialty="cardiology",
+    difficulty="moderate",
+    patient={
+        "name_ar": "ماجد الشمري", "name_en": "Majed Al-Shammari",
+        "age": 55, "sex_ar": "ذكر", "sex_en": "Male",
+        "occupation_ar": "مهندس", "occupation_en": "Engineer",
+        "living_ar": "مع عائلته", "living_en": "With family",
+    },
+    history={
+        "chief_complaint_ar": "حرقة معدة منذ ثلاثة أسابيع",
+        "chief_complaint_en": "Heartburn for three weeks",
+        "hpi_ar": (
+            "حرقة خلف القص بعد الأكل وعند الاستلقاء، تخف جزئياً بمضادات الحموضة. لا ألم صدري عند الجهد، "
+            "لا عرق، لا ضيق نفس. أُجريت له قسطرة ودعامة دوائية قبل ثلاثة أشهر بعد احتشاء غير ممتد، "
+            "وهو ملتزم بالأدوية لكنه يتناول مسكناً من غير وصفة لألم الركبة."
+        ),
+        "hpi_en": (
+            "Retrosternal burning after meals and on lying flat, partly relieved by antacids. No exertional "
+            "chest pain, no sweating, no dyspnoea. Drug-eluting stent three months ago after a non-STEMI; "
+            "adherent to medication but takes an over-the-counter painkiller for knee pain."
+        ),
+        "pmh_ar": ["احتشاء عضلة القلب غير الممتد قبل 3 أشهر", "دعامة دوائية في الشريان الأمامي النازل", "ارتفاع ضغط الدم", "التهاب مفاصل"],
+        "pmh_en": ["NSTEMI 3 months ago", "DES in the LAD", "Hypertension", "Osteoarthritis"],
+        "psh_ar": ["PCI مع دعامة دوائية"],
+        "psh_en": ["PCI with drug-eluting stent"],
+        "medications": ["Aspirin 81 mg OD", "Clopidogrel 75 mg OD", "Atorvastatin 80 mg OD", "Bisoprolol 5 mg OD", "Lisinopril 10 mg OD"],
+        "allergies": ["لا توجد حساسية معروفة"],
+        "family_ar": "لا تاريخ عائلي مهم",
+        "family_en": "No significant family history",
+        "social_ar": "غير مدخن منذ سنة، لا كحول، قهوة 4 أكواب يومياً",
+        "social_en": "Ex-smoker for one year, no alcohol, 4 cups of coffee daily",
+        "ros_ar": "لا قيء، لا دم في البراز، لا فقدان وزن، لا صعوبة بلع. ألم ركبة أيمن مزمن.",
+        "ros_en": "No vomiting, no melaena, no weight loss, no dysphagia. Chronic right knee pain.",
+    },
+    vitals=vitals("128/78", "68", "16", "36.7", "98%", "BMI 29"),
+    hidden={
+        "diagnosis_ar": "ارتجاع معدي مريئي بعد PCI مع خطر تداخل كلوبيدوجريل ومثبط مضخة البروتون",
+        "diagnosis_en": "GERD after PCI with a clopidogrel-PPI interaction risk",
+        "diagnosis_aliases_ar": ["ارتجاع معدي مريئي", "حرقة معدة", "التهاب معدة", "تداخل كلوبيدوجريل"],
+        "diagnosis_aliases_en": ["GERD", "gastro-oesophageal reflux", "dyspepsia", "clopidogrel interaction"],
+        "differential_ar": ["التهاب معدة", "قرحة هضمية", "ألم صدري قلبي", "حصاة مرارة"],
+        "differential_en": ["Gastritis", "Peptic ulcer", "Cardiac chest pain", "Gallstones"],
+        "key_positives_ar": ["حرقة بعد الأكل", "استلقاء يزيد الأعراض", "استجابة جزئية لمضادات الحموضة", "دعامة حديثة"],
+        "key_negatives_ar": ["لا ألم جهدي", "لا إنذار نزيف هضمي", "لا فقدان وزن"],
+        "investigations": {
+            "required": ["CBC", "H. pylori stool antigen", "ECG"],
+            "optional": ["Upper endoscopy", "Creatinine", "Liver function"],
+            "discouraged": ["Exercise stress test", "CT abdomen with contrast"],
+        },
+    },
+    investigations={
+        "CBC": inv("Hb 14.2، Plt 240، WBC 7.1", "Hb 14.2, Plt 240, WBC 7.1", "g/dL", "13-17", ""),
+        "H. pylori stool antigen": inv("إيجابي", "Positive", "", "Negative", "↑"),
+        "ECG": inv("نظم جيبي، موجة Q قديمة في V1-V2، لا تغيرات إقفارية حادة",
+                   "Sinus rhythm, old Q wave in V1-V2, no acute ischaemic changes"),
+        "Upper endoscopy": inv("التهاب معدي مريئي درجة A، لا قرحة، لا نزيف",
+                               "Los Angeles grade A reflux oesophagitis, no ulcer, no bleeding"),
+        "Creatinine": inv("1.0 mg/dL", "1.0 mg/dL", "mg/dL", "0.7-1.2", ""),
+        "Liver function": inv("ALT 28، AST 24، Bilirubin 0.8", "ALT 28, AST 24, bilirubin 0.8", "U/L", "<40", ""),
+    },
+    checklist=[
+        ci("vitals_full", "exam", "قاس العلامات الحيوية", "Measures vital signs",
+           ["ضغط", "نبض", "حرارة", "أكسجين"], ["blood pressure", "pulse", "temperature", "oxygen"]),
+        ci("cardiac_exam", "exam", "فحص القلب لاستبعاد سبب قلبي", "Examines the heart to exclude a cardiac cause",
+           ["أسمع القلب", "فحص القلب"], ["heart sounds", "cardiac exam"]),
+        ci("abdominal_exam", "exam", "فحص البطن", "Examines the abdomen",
+           ["أفحص البطن", "البطن"], ["abdominal exam", "abdomen"]),
+        ci("ecg", "investigations", "طلب تخطيط قلب لاستبعاد الإقفار", "Orders an ECG to exclude ischaemia",
+           ["تخطيط القلب", "ECG"], ["ECG", "electrocardiogram"], weight=1.2),
+        ci("cbc", "investigations", "طلب CBC قبل البدء بمثبط المضخة", "Orders CBC before starting a PPI",
+           ["CBC", "صورة دم"], ["CBC", "full blood count"], weight=0.8),
+        ci("hpylori", "investigations", "طلب اختبار هيليكوباكتر بيلوري", "Tests for H. pylori",
+           ["هيليكوباكتر", "جرثومة المعدة", "H. pylori"], ["H. pylori", "helicobacter"], weight=1.2),
+        ci("dx_gerd", "diagnosis", "شخّص ارتجاعاً معدنياً مريئياً/التهاب معدة", "Diagnoses GERD/gastritis",
+           ["ارتجاع", "حرقة", "التهاب معدة"], ["GERD", "reflux", "gastritis"], weight=1.5),
+        ci("dx_cardiac_excluded", "diagnosis", "استبعد سبباً قلبياً للألم", "Excludes a cardiac cause",
+           ["استبعدت القلب", "ليس قلبياً", "تخطيط طبيعي"], ["cardiac cause excluded", "not cardiac"]),
+        ci("ppi_choice", "management", "اختار بانتوبرازول أو رابيبرازول بدل أوميبرازول", "Chooses pantoprazole or rabeprazole rather than omeprazole",
+           ["بانتوبرازول", "رابيبرازول", "بديل", "لا أوميبرازول"], ["pantoprazole", "rabeprazole", "alternative", "not omeprazole"], weight=1.8, critical=True),
+        ci("ppi_duration", "management", "حدد مدة العلاج 4-8 أسابيع", "Specifies 4-8 weeks of PPI therapy",
+           ["4 أسابيع", "8 أسابيع", "شهرين"], ["4 weeks", "8 weeks", "two months"]),
+        ci("hpylori_treat", "management", "خطة لعلاج هيليكوباكتر عند الإيجابية (ثلاثي/رباعي)", "Plans H. pylori eradication if positive",
+           ["علاج ثلاثي", "كلاريثروميسين", "أموكسيسيلين", "مثبط مضخة"], ["triple therapy", "clarithromycin", "amoxicillin", "PPI"], weight=1.2),
+        ci("avoid_nsaid", "safety", "أوقف مضاد الالتهاب غير الستيرويدي واقترح بديلاً", "Stops the NSAID and suggests an alternative",
+           ["أوقف الإيبوبروفين", "أتجنب", "باراسيتامول", "بديل"], ["stop ibuprofen", "avoid NSAID", "paracetamol", "alternative"], weight=1.5, critical=True),
+        ci("dapt_duration", "safety", "ذكر مدة العلاج المزدوج ومتى يتحول لأحادي", "States DAPT duration and when to drop to single therapy",
+           ["12 شهراً", "مدة العلاج المزدوج", "أسبرين فقط"], ["12 months", "DAPT duration", "aspirin alone"], weight=1.2),
+        ci("gi_bleeding_signs", "safety", "شرح علامات النزيف الهضمي", "Counsels on GI bleeding signs",
+           ["براز أسود", "دم", "نزيف", "قيء دموي"], ["melaena", "blood", "bleeding", "haematemesis"]),
+    ],
+    teaching_ar=[
+        "كلوبيدوجريل دواء أولي يُفعّل عبر CYP2C19؛ أوميبرازول وإيسوميبرازول يثبطانه ويقللان الفعالية.",
+        "بانتوبرازول ورابيبرازول خياران أفضل عند الحاجة لمثبط مضخة مع كلوبيدوجريل.",
+        "بعد دعامة حديثة: لا توقف العلاج المزدوج المضاد للصفيحات دون استشارة القلب.",
+        "مضادات الالتهاب غير الستيرويدية مع مضاد صفيحات ترفع خطر النزيف الهضمي بشكل واضح.",
+        "الحرقة قد تخفي إقفاراً؛ تخطيط القلب ومراجعة الأعراض الجهدية ضروريان.",
+    ],
+    teaching_en=[
+        "Clopidogrel is a prodrug activated by CYP2C19; omeprazole and esomeprazole inhibit it and reduce efficacy.",
+        "Pantoprazole and rabeprazole are preferred when a PPI is needed with clopidogrel.",
+        "After recent stenting, never stop DAPT without cardiology advice.",
+        "NSAIDs with an antiplatelet markedly increase GI bleeding risk.",
+        "Heartburn can mask ischaemia; ECG and a review of exertional symptoms are essential.",
+    ],
+)
+
+CASES = [ACS, AF_DIGOXIN, POST_PCI]
