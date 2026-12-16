@@ -132,7 +132,8 @@ expect(ps is not None and ls is not None and ph is not None and ex is not None, 
 if ex is not None:
     expect(ex["score"] == rep.total, "examiner sample stores deterministic score")
     expect(ex["messages"][0]["role"] == "system", "ChatML starts with system")
-kn = {"messages": [{"role": "user", "content": "ما علاج ارتفاع ضغط الدم؟"},
+kn = {"messages": [{"role": "system", "content": "أنت طبيب."},
+                   {"role": "user", "content": "ما علاج ارتفاع ضغط الدم؟"},
                    {"role": "assistant", "content": "الخط الأول: مثبطات ACE أو ARB أو حاصرات قنوات الكالسيوم أو مدرات ثيازيدية حسب الحالة."}],
       "task": "knowledge", "lang": "ar"}
 samples = [s for s in (ps, ls, ph, ex, kn) if s]

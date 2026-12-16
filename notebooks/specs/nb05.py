@@ -69,7 +69,7 @@ outputs/safety/training_summary.json | loss.png
             weights={"pharmacist": 0.55, "examiner": 0.30, "knowledge": 0.15},
             files={"pharmacist": ["pharmacist.jsonl"],
                    "examiner": ["examiner.jsonl"],
-                   "knowledge": ["knowledge.jsonl", "drug_names.jsonl"]},
+                   "knowledge": ["knowledge/train.jsonl", "drug_names.jsonl"]},
             adapter_data="safety",
         ),
         *train_common.model_and_lora_cells(),

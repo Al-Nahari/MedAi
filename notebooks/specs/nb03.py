@@ -89,6 +89,7 @@ USE_RXNORM = True             # @param {type:"boolean"}
 RXNORM_LIMIT = 30 if not QUICK_TEST else 5   # @param {type:"integer"}
 TEACHER_PHARM = 60 if not QUICK_TEST else 4  # @param {type:"integer"}
 TEACHER_EXAM = 30 if not QUICK_TEST else 3   # @param {type:"integer"}
+N_EXAM_VARIANTS = 6 if not QUICK_TEST else 1  # @param {type:"integer"}
 MAX_TEACHER_CALLS = 120 if not QUICK_TEST else 8  # @param {type:"integer"}
 
 print("QUICK_TEST:", QUICK_TEST, "| DDInter:", DOWNLOAD_DDINTER, "| المعلم:", teacher_ready())
@@ -391,37 +392,41 @@ for case in cases:
     patient = patient_from_case(case)
     for profile in ("excellent", "average", "weak"):
         for language in ("ar", "en"):
-            transcript = scripted_student_transcript(case, profile, language)
             ordered = ordered_tests_for_profile(case, profile)
             rx = rx_for_profile(case, profile, eng)
             report = eng.check(patient, rx)
-            score = evaluate(case, transcript, ordered, rx, report,
-                             student_diagnosis=case.diagnosis_ar if language == "ar" else case.diagnosis_en)
-            fallback = render_examiner_report(case, score, language)
-            text = fallback
-            source = "deterministic"
-            if teacher_ready() and exam_teacher_used < TEACHER_EXAM:
-                block = report.to_engine_block(language)
-                system = examiner_prompt(case, score.checklist_block(language), ordered, rx, block, language)
-                convo = "\n".join(f"{t['role']}: {t['content']}" for t in transcript)
-                ask = (EXAM_ASK_AR if language == "ar" else EXAM_ASK_EN).replace("{transcript}", convo)
-                try:
-                    candidate = TEACHER.chat([{"role": "system", "content": system},
-                                              {"role": "user", "content": ask}],
-                                             temperature=0.3, max_tokens=2200)
-                    if candidate and f"{score.total:g}" in candidate and len(candidate) > 250:
-                        text = candidate.strip()
-                        source = "teacher"
-                        exam_teacher_used += 1
-                except Exception as exc:          # noqa: BLE001
-                    print(f"  ⚠️ exam {case.case_id}/{profile}/{language}: {exc}")
-            sample = examiner_sample(case, transcript, ordered, rx,
-                                     report.to_engine_block(language), score, text, language)
-            if sample:
-                sample["source"] = source
-                sample["profile"] = profile
-                sample["severity"] = report.clinical_max_severity
-                exam_samples.append(sample)
+            for variant in range(N_EXAM_VARIANTS):
+                transcript = scripted_student_transcript(
+                    case, profile, language, variant=variant)
+                score = evaluate(case, transcript, ordered, rx, report,
+                                 student_diagnosis=case.diagnosis_ar if language == "ar" else case.diagnosis_en)
+                fallback = render_examiner_report(case, score, language)
+                text = fallback
+                source = "deterministic"
+                if (variant == 0 and teacher_ready()
+                        and exam_teacher_used < TEACHER_EXAM):
+                    block = report.to_engine_block(language)
+                    system = examiner_prompt(case, score.checklist_block(language), ordered, rx, block, language)
+                    convo = "\n".join(f"{t['role']}: {t['content']}" for t in transcript)
+                    ask = (EXAM_ASK_AR if language == "ar" else EXAM_ASK_EN).replace("{transcript}", convo)
+                    try:
+                        candidate = TEACHER.chat([{"role": "system", "content": system},
+                                                  {"role": "user", "content": ask}],
+                                                 temperature=0.3, max_tokens=2200)
+                        if candidate and f"{score.total:g}" in candidate and len(candidate) > 250:
+                            text = candidate.strip()
+                            source = "teacher"
+                            exam_teacher_used += 1
+                    except Exception as exc:          # noqa: BLE001
+                        print(f"  ⚠️ exam {case.case_id}/{profile}/{language}: {exc}")
+                sample = examiner_sample(case, transcript, ordered, rx,
+                                         report.to_engine_block(language), score, text, language)
+                if sample:
+                    sample["source"] = source
+                    sample["profile"] = profile
+                    sample["variant"] = variant
+                    sample["severity"] = report.clinical_max_severity
+                    exam_samples.append(sample)
 
 print(f"تقارير ممتحن مقبولة: {len(exam_samples)} | بالمعلم: {exam_teacher_used}")
 '''),
@@ -538,19 +543,11 @@ with open(KB_DIR / "engine_smoke.json", "w", encoding="utf-8") as f:
 '''),
         code(r'''
 # @title 13. حفظ البيانات والإحصاءات { display-mode: "form" }
-def dedupe(samples: list[dict]) -> list[dict]:
-    seen, out = set(), []
-    for s in samples:
-        key = (s.get("case_id", ""), s.get("lang", ""), s["messages"][-1]["content"][:240])
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(s)
-    return out
+from medai.formatting import dedupe_samples
 
-pharm_samples = dedupe(pharm_samples)
-exam_samples = dedupe(exam_samples)
-name_samples = dedupe(name_samples)
+pharm_samples = dedupe_samples(pharm_samples)
+exam_samples = dedupe_samples(exam_samples)
+name_samples = dedupe_samples(name_samples)
 
 write_jsonl(pharm_samples, SFT_DIR / "pharmacist.jsonl")
 write_jsonl(exam_samples, SFT_DIR / "examiner.jsonl")
@@ -563,6 +560,7 @@ kb_stats = {
     "pharmacist_by_lang": dict(Counter(s["lang"] for s in pharm_samples)),
     "pharmacist_by_severity": dict(Counter(s.get("severity") for s in pharm_samples)),
     "examiner_samples": len(exam_samples),
+    "examiner_variants": N_EXAM_VARIANTS,
     "examiner_by_lang": dict(Counter(s["lang"] for s in exam_samples)),
     "drug_name_samples": len(name_samples),
     "engine_smoke": dict(sev_counts),

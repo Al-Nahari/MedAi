@@ -92,8 +92,9 @@ flowchart LR
    - بدونه تعمل الدفاتر بالوضع الحتمي: بيانات أقل تنوعاً لكنها صالحة للتدريب.
 6. في آخر المسار، شغّل `07_demo_app.ipynb` ثم اضغط رابط Gradio.
 
-**إذا كنت على T4 المجاني:** اترك الإعداد الافتراضي (`t4_qwen35_4b`). لا تحاول
-تحميل 9B على T4؛ ستنفد الذاكرة.
+**على T4 المجاني:** يختار الدفتر تلقائياً `t4_qwen3_8b_qlora`. بطاقة T4 لا تدعم
+BF16؛ وقد يحوّل Unsloth تحميل Qwen3.5 إلى FP32، ما يتجاوز الذاكرة. ملفات Qwen3.5
+تُستخدم تلقائياً فقط على GPU يدعم BF16.
 
 ---
 
@@ -101,14 +102,13 @@ flowchart LR
 
 | البيئة | VRAM | الملف | النموذج | السياق |
 |---|---|---|---|---|
-| Colab مجاني (T4) | ~15 GB | `t4_qwen35_4b` | Qwen3.5-4B (bf16 LoRA) | 2k |
+| Colab مجاني (T4، بلا BF16) | ~15 GB | `t4_qwen3_8b_qlora` | Qwen3-8B (QLoRA 4-bit) | 2k |
 | Colab Pro (L4) | ~24 GB | `l4_qwen35_9b` | Qwen3.5-9B (bf16 LoRA) | 2k |
 | Colab Pro+ (A100) | 40/80 GB | `a100_qwen35_9b` | Qwen3.5-9B (bf16 LoRA) | 4k |
-| احتياطي T4 | ~15 GB | `t4_qwen3_8b_qlora` | Qwen3-8B (QLoRA 4-bit) | 2k |
+| GPU يدعم BF16 بذاكرة ≥14 GB | ≥14 GB | `t4_qwen35_4b` | Qwen3.5-4B (bf16 LoRA) | 2k |
 
-- الاختيار تلقائي من `pick_profile(vram_gb)` في `medai/config.py`.
-- Unsloth لا ينصح بـ QLoRA 4-bit لعائلة Qwen3.5؛ لذلك T4 يستخدم موديل 4B بدقة
-  16-bit بدلاً من 9B مكمّم.
+- الاختيار تلقائي من `pick_training_profile(vram_gb, bf16_supported)` في `medai/config.py`.
+- لا نستخدم QLoRA لعائلة Qwen3.5. على T4 نستعمل Qwen3-8B QLoRA كمسار متوافق.
 - Qwen3.5 يحتاج `transformers v5`، ودفاتر التدريب تثبّته تلقائياً.
 
 ### لماذا محوّلان وليس واحداً؟

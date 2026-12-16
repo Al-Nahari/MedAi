@@ -44,10 +44,10 @@ forgetting) أثناء التخصص.
 |---|---|---|---|
 | Colab A100 40/80GB | Qwen3.5-9B | bf16 LoRA | 4096 |
 | Colab L4 24GB | Qwen3.5-9B | bf16 LoRA | 2048 |
-| Colab T4 15GB | Qwen3.5-4B | 16-bit LoRA | 2048 |
-| T4 احتياطي | Qwen3-8B | 4-bit QLoRA | 2048 |
+| Colab T4 15GB (لا يدعم BF16) | Qwen3-8B | 4-bit QLoRA | 2048 |
+| GPU يدعم BF16 بذاكرة ≥14GB | Qwen3.5-4B | bf16 LoRA | 2048 |
 
-> Qwen3.5 يحتاج `transformers v5`؛ خلية التثبيت تثبّت Unsloth الحديث الذي يفعّله.
+> Qwen3.5 يحتاج `transformers v5` وGPU يدعم BF16؛ T4 يختار Qwen3-8B QLoRA تلقائياً.
 > إذا طلبت Colab إعادة التشغيل، اختر **Restart session** ثم أعد التنفيذ من الخلية 1.
 
 ## المخرجات
@@ -63,6 +63,32 @@ outputs/generalist/training_summary.json | loss.png
         train_common.runtime_cell(),
 
         md(r'''
+## 0) مرحلة المعرفة
+
+الحوارات والتقارير مبنية على 11 حالة فقط، لذلك تكتفي خلطة الأدوار بعشرات من سجلات
+المعرفة. المجموعة الكبيرة تُدرَّب هنا **أولاً** في مرحلة مستقلة، ثم يكمل محوّلا
+الأدوار من ناتجها.
+
+المرحلة أطول من جلسة واحدة: أعد تشغيل الخلية في كل جلسة وستستأنف من آخر نقطة حفظ.
+'''),
+        code(r'''
+# @title 4ب. تدريب المعرفة القابل للاستئناف { display-mode: "form" }
+import subprocess, sys
+
+RUN_KNOWLEDGE_STAGE = False  # @param {type:"boolean"}
+MAX_HOURS = 3.5              # @param {type:"number"}
+
+if RUN_KNOWLEDGE_STAGE:
+    subprocess.run([sys.executable, str(PROJECT_DIR / "scripts" / "train_stage.py"),
+                    "--name", "knowledge",
+                    "--train", str(SFT_DIR / "knowledge" / "train.jsonl"),
+                    "--eval", str(SFT_DIR / "knowledge" / "eval.jsonl"),
+                    "--out", str(OUTPUT_DIR), "--profile", profile.key,
+                    "--mirror", str(PROJECT_DIR / "checkpoints"),
+                    "--max-hours", str(MAX_HOURS)], check=True)
+'''),
+
+        md(r'''
 ## 1) البيانات
 
 نقرأ ملفات SFT التي بناها الدفتران 02 و01. إن كان `drug_names.jsonl` موجوداً
@@ -76,7 +102,7 @@ outputs/generalist/training_summary.json | loss.png
             weights={"patient": 0.72, "lab": 0.18, "knowledge": 0.10},
             files={"patient": ["patient.jsonl"],
                    "lab": ["lab.jsonl"],
-                   "knowledge": ["knowledge.jsonl", "drug_names.jsonl"]},
+                   "knowledge": ["knowledge/train.jsonl", "drug_names.jsonl"]},
             adapter_data="generalist",
         ),
         *train_common.model_and_lora_cells(),

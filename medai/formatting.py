@@ -6,6 +6,7 @@ for mixing, curriculum and evaluation; the trainer only reads ``messages``.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -129,20 +130,57 @@ def knowledge_sample(question: str, answer: str, language: str | None = None) ->
 # ---------------------------------------------------------------------------
 # Mixing / splitting
 # ---------------------------------------------------------------------------
+def _group_of(sample: dict) -> str:
+    if sample.get("group_id"):
+        return str(sample["group_id"])
+    return "q:" + sample["messages"][1]["content"]
+
+
+def grouped_split(samples: list[dict], eval_ratio: float,
+                  seed: int = SEED) -> tuple[list[dict], list[dict]]:
+    """Split into ``(train, eval)`` without sharing a case or source document.
+
+    Variants of one clinical case are near-copies, so a row-level split would
+    leak the evaluation set into training. Cases are ranked by a seeded hash,
+    which holds out the *same* cases for every task and every adapter.
+    """
+    if eval_ratio <= 0 or not samples:
+        return list(samples), []
+    rank = lambda g: hashlib.sha256(f"{seed}:{g}".encode()).hexdigest()  # noqa: E731
+
+    cases = sorted({s["case_id"] for s in samples if s.get("case_id")}, key=rank)
+    n_cases = max(1, round(len(cases) * eval_ratio)) if len(cases) >= 3 else 0
+    held_cases = set(cases[:n_cases])
+
+    sizes: dict[str, int] = {}
+    for s in samples:
+        if not s.get("case_id"):
+            g = _group_of(s)
+            sizes[g] = sizes.get(g, 0) + 1
+    other = sum(sizes.values())
+    budget = min(max(8, round(other * eval_ratio)), other // 5)
+    held_groups: set[str] = set()
+    for g in sorted(sizes, key=rank):
+        if sizes[g] <= budget:
+            held_groups.add(g)
+            budget -= sizes[g]
+        if budget <= 0:
+            break
+
+    train, held = [], []
+    for s in samples:
+        out = (s["case_id"] in held_cases) if s.get("case_id") else (_group_of(s) in held_groups)
+        (held if out else train).append(s)
+    return train, held
+
+
 def mix_and_split(samples: list[dict], out_dir: Path, eval_ratio: float = 0.03,
                   seed: int = SEED, cap_per_task: dict[str, int] | None = None) -> dict:
     """Balance by task and language, shuffle, split, and write JSONL files."""
     rng = random.Random(seed)
     cap_per_task = cap_per_task or {}
 
-    # de-duplicate on the first user+assistant pair
-    seen, uniq = set(), []
-    for s in samples:
-        key = (s["messages"][0]["content"][:120], s["messages"][-1]["content"][:200])
-        if key in seen:
-            continue
-        seen.add(key)
-        uniq.append(s)
+    uniq = dedupe_samples(samples)
 
     buckets: dict[str, list[dict]] = {}
     for s in uniq:
@@ -163,8 +201,7 @@ def mix_and_split(samples: list[dict], out_dir: Path, eval_ratio: float = 0.03,
         chosen += rng.sample(en, n_en) if n_en else []
 
     rng.shuffle(chosen)
-    n_eval = max(50, int(len(chosen) * eval_ratio)) if chosen else 0
-    eval_set, train_set = chosen[:n_eval], chosen[n_eval:]
+    train_set, eval_set = grouped_split(chosen, eval_ratio, seed)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, rows in (("train", train_set), ("eval", eval_set)):
@@ -204,16 +241,7 @@ def mix_tasks(samples: list[dict], out_dir: Path, weights: dict[str, float],
     ar_share = lang_mix.get("ar", 0.7) / max(1e-9, sum(lang_mix.values()))
     rng = random.Random(seed)
 
-    # de-duplicate while keeping provenance metadata
-    seen: set[tuple[str, str, str]] = set()
-    uniq: list[dict] = []
-    for s in samples:
-        key = (s.get("task", ""), s["messages"][0]["content"][:120],
-               s["messages"][-1]["content"][:200])
-        if key in seen:
-            continue
-        seen.add(key)
-        uniq.append(s)
+    uniq = dedupe_samples(samples)
 
     buckets: dict[str, list[dict]] = {}
     for s in uniq:
@@ -258,11 +286,7 @@ def mix_tasks(samples: list[dict], out_dir: Path, weights: dict[str, float],
         chosen.extend(leftovers[: total - len(chosen)])
 
     rng.shuffle(chosen)
-    if eval_ratio <= 0:
-        n_eval = 0
-    else:
-        n_eval = min(max(8, int(round(len(chosen) * eval_ratio))), max(1, len(chosen) // 5))
-    eval_set, train_set = chosen[:n_eval], chosen[n_eval:]
+    train_set, eval_set = grouped_split(chosen, eval_ratio, seed)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, rows in (("train", train_set), ("eval", eval_set)):
@@ -297,3 +321,30 @@ def write_jsonl(rows: list[dict], path: Path) -> None:
     with open(path, "w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def dedupe_samples(samples: list[dict]) -> list[dict]:
+    """Remove exact training duplicates without collapsing distinct prompts.
+
+    The same case may have multiple useful encounters with the same final
+    patient answer. Deduplicating only by that final answer silently discards
+    those different questions, so compare the full rendered conversation.
+    """
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for sample in samples:
+        key = json.dumps(
+            {
+                "task": sample.get("task", ""),
+                "lang": sample.get("lang", ""),
+                "messages": sample.get("messages", []),
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(sample)
+    return unique

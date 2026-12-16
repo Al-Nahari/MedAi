@@ -57,6 +57,7 @@ data/cases/case_stats.json
 
 - `N_NEW_CASES`: عدد الحالات التي يولّدها المعلم (0 = بذور فقط).
 - `TEACHER_DIALOGUES`: عدد الحالات التي نولّد لها حوارات بالمعلم (كل حالة × 3 مستويات × لغتين).
+- `N_DIALOGUE_VARIANTS`: تنويعات ترتيب الأسئلة وتغطيتها لكل حالة ومستوى.
 - `TEACHER_LAB`: عدد طلبات المخبر التي نولّدها بالمعلم.
 - `QUICK_TEST`: يقلّص كل شيء لاختبار سريع.
 '''),
@@ -66,6 +67,7 @@ QUICK_TEST = True            # @param {type:"boolean"}
 N_NEW_CASES = 24 if not QUICK_TEST else 3       # @param {type:"integer"}
 TEACHER_DIALOGUES = 4 if not QUICK_TEST else 1  # @param {type:"integer"}
 TEACHER_LAB = 8 if not QUICK_TEST else 2        # @param {type:"integer"}
+N_DIALOGUE_VARIANTS = 6 if not QUICK_TEST else 1  # @param {type:"integer"}
 MAX_CHECKLIST = 16           # @param {type:"integer"}
 MIN_CHECKLIST = 10           # @param {type:"integer"}
 
@@ -337,8 +339,10 @@ DIALOGUE_USER = """هذه أسئلة الطالب بالترتيب. أجب كم�
 {questions}
 """
 
-def teacher_dialogue(case: Case, language: str, profile: str) -> list[dict] | None:
-    base = scripted_patient_dialogue(case, language=language, profile=profile)
+def teacher_dialogue(case: Case, language: str, profile: str,
+                     variant: int = 0) -> list[dict] | None:
+    base = scripted_patient_dialogue(case, language=language, profile=profile,
+                                     variant=variant)
     questions = [t["content"] for t in base if t["role"] == "user"]
     if not questions:
         return None
@@ -375,15 +379,17 @@ teacher_case_ids = {c.case_id for c in cases[:TEACHER_DIALOGUES]} if teacher_rea
 for case in cases:
     for language in ("ar", "en"):
         for profile in ("excellent", "average", "weak"):
-            dialogue = scripted_patient_dialogue(case, language=language, profile=profile)
-            if case.case_id in teacher_case_ids:
-                better = teacher_dialogue(case, language, profile)
-                if better:
-                    dialogue = better
-                    teacher_used += 1
-            sample = patient_sample(case, dialogue, language)
-            if sample:
-                patient_samples.append(sample)
+            for variant in range(N_DIALOGUE_VARIANTS):
+                dialogue = scripted_patient_dialogue(
+                    case, language=language, profile=profile, variant=variant)
+                if variant == 0 and case.case_id in teacher_case_ids:
+                    better = teacher_dialogue(case, language, profile, variant)
+                    if better:
+                        dialogue = better
+                        teacher_used += 1
+                sample = patient_sample(case, dialogue, language)
+                if sample:
+                    patient_samples.append(sample)
 
 # leakage audit on the final samples
 for s in patient_samples:
@@ -481,24 +487,17 @@ print(f"تقارير مخبرية مقبولة: {len(lab_samples)} | منها ب
 '''),
         code(r'''
 # @title 10. إزالة التكرار والحفظ { display-mode: "form" }
-def dedupe(samples: list[dict]) -> list[dict]:
-    seen, out = set(), []
-    for s in samples:
-        key = (s.get("case_id", ""), s.get("lang", ""), s["messages"][-1]["content"][:240])
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(s)
-    return out
+from medai.formatting import dedupe_samples
 
-patient_samples = dedupe(patient_samples)
-lab_samples = dedupe(lab_samples)
+patient_samples = dedupe_samples(patient_samples)
+lab_samples = dedupe_samples(lab_samples)
 
 write_jsonl(patient_samples, SFT_DIR / "patient.jsonl")
 write_jsonl(lab_samples, SFT_DIR / "lab.jsonl")
 
 case_stats = {
     "cases": len(cases),
+    "dialogue_variants": N_DIALOGUE_VARIANTS,
     "seeds": sum(1 for c in cases if c.source == "seed_expert"),
     "generated": sum(1 for c in cases if c.source == "teacher"),
     "by_specialty": dict(Counter(c.specialty for c in cases)),

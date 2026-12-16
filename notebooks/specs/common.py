@@ -11,7 +11,7 @@ from pathlib import Path
 IN_COLAB = "google.colab" in sys.modules
 DRIVE = Path("/content/drive/MyDrive")
 
-if IN_COLAB:
+if IN_COLAB and os.environ.get("MEDAI_SKIP_DRIVE") != "1":
     try:
         from google.colab import drive
         if not DRIVE.exists():
@@ -127,6 +127,8 @@ def load_secret(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if value:
         return value
+    if os.environ.get("MEDAI_HEADLESS") == "1":
+        return ""
     try:                                          # Colab Secrets
         from google.colab import userdata
         value = (userdata.get(name) or "").strip()

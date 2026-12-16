@@ -10,6 +10,8 @@ machine without torch/transformers installed.
 from __future__ import annotations
 
 import inspect
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -200,6 +202,21 @@ def make_lora(model: Any, profile: ModelProfile):
     return FastLanguageModel.get_peft_model(model, **filter_kwargs(FastLanguageModel.get_peft_model, desired))
 
 
+def load_stage_model(profile: ModelProfile, init_adapter: Path | str | None = None):
+    """Base model with a trainable LoRA: new, or continued from an earlier stage."""
+    if not init_adapter:
+        model, tokenizer = load_unsloth_model(profile)
+        return make_lora(model, profile), tokenizer
+    saved = json.loads((Path(init_adapter) / "adapter_config.json").read_text(encoding="utf-8"))
+    if saved["base_model_name_or_path"].lower() != profile.model_id.lower():
+        raise ValueError(f"adapter was trained on {saved['base_model_name_or_path']}, "
+                         f"not {profile.model_id}")
+    model, tokenizer = load_unsloth_model(replace(profile, model_id=str(init_adapter)))
+    if not trainable_summary(model)["trainable"]:
+        raise ValueError("the loaded adapter is frozen")
+    return model, tokenizer
+
+
 def trainable_summary(model: Any) -> dict:
     trainable = total = 0
     for _, param in model.named_parameters():
@@ -308,7 +325,7 @@ def apply_response_only(trainer: Any) -> tuple[Any, str]:
 
 __all__ = [
     "filter_kwargs", "construct_with_fallback", "chat_text", "chat_prompt",
-    "dataset_from_samples", "length_summary", "load_unsloth_model", "make_lora",
+    "dataset_from_samples", "length_summary", "load_unsloth_model", "make_lora", "load_stage_model",
     "trainable_summary", "free_memory", "build_sft_config", "make_sft_trainer",
     "apply_response_only",
 ]

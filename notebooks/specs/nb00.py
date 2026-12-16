@@ -48,13 +48,13 @@ def cells() -> list[dict]:
 
 | البيئة | الذاكرة | الملف | النموذج | السياق |
 |---|---:|---|---|---|
-| Colab مجاني (T4) | ~15 GB | `t4_qwen35_4b` | Qwen3.5-4B (16-bit LoRA) | 2k |
+| Colab مجاني (T4، بلا BF16) | ~15 GB | `t4_qwen3_8b_qlora` | Qwen3-8B (4-bit QLoRA) | 2k |
 | Colab Pro (L4) | ~24 GB | `l4_qwen35_9b` | Qwen3.5-9B (bf16 LoRA) | 2k |
 | Colab Pro+ (A100) | 40/80 GB | `a100_qwen35_9b` | Qwen3.5-9B (bf16 LoRA) | 4k |
-| احتياطي T4 | ~15 GB | `t4_qwen3_8b_qlora` | Qwen3-8B (QLoRA 4-bit) | 2k |
+| GPU يدعم BF16 وذاكرته ≥14 GB | ≥14 GB | `t4_qwen35_4b` | Qwen3.5-4B (bf16 LoRA) | 2k |
 
-> Unsloth لا ينصح بـ QLoRA 4-bit لعائلة Qwen3.5 بسبب فروق التكميم؛ لذلك T4 يستخدم
-> موديل 4B بدقة 16-bit بدلاً من 9B مكمّم.
+> T4 لا يدعم BF16؛ فيحوّل Unsloth Qwen3.5 إلى FP32، لذلك يختار الدفتر تلقائياً
+> نموذج Qwen3-8B QLoRA المتوافق. لا نستخدم QLoRA لعائلة Qwen3.5.
 
 ## خريطة الدفاتر
 
@@ -169,7 +169,7 @@ for label, path in checks.items():
 |---|---|
 | `No module named medai` | المجلد غير مرفوع كاملاً أو لم يُضف `sys.path` — أعد تشغيل خلية 1 |
 | Drive لا يُركّب | اسمح بالنوافذ المنبثقة، أو ارفع المشروع إلى `/content/MedAi` |
-| `CUDA out of memory` في 04/05 | استخدم `t4_qwen35_4b` أو قلّل `max_seq_length` إلى 1024 |
+| `CUDA out of memory` في 04/05 | خفّض `max_seq_length` إلى 1024 أو `PROFILE_OVERRIDE` إلى `t4_qwen3_8b_qlora` |
 | بطء غريب على T4 | Qwen3.5 يترجم نوى Mamba عند أول تشغيل؛ انتظر أو استخدم `t4_qwen3_8b_qlora` |
 | تعارض حزم بعد التثبيت | Runtime → Restart session، ثم أعد التنفيذ من الخلية 1 |
 '''),

@@ -26,9 +26,9 @@ def ensure_dirs() -> None:
 
 # ---------------------------------------------------------------------------
 # Model profiles. Qwen3.5 is the default family: strong Arabic (201 languages),
-# Apache-2.0. Unsloth recommends 16-bit LoRA (not 4-bit QLoRA) for Qwen3.5,
-# so the T4 profile uses the 4B model; the 9B model needs >= 22 GB (L4/A100).
-# Qwen3-8B QLoRA is kept as a stable fallback for T4.
+# Apache-2.0. Unsloth recommends bf16 LoRA (not 4-bit QLoRA) for Qwen3.5.
+# T4 does not support bf16, so it uses the Qwen3 8B 4-bit fallback; Qwen3.5-4B
+# is reserved for >=14 GB GPUs that do support bf16.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class ModelProfile:
@@ -86,7 +86,7 @@ PROFILES: dict[str, ModelProfile] = {
         per_device_batch=1,
         grad_accum=16,
         min_vram_gb=14,
-        notes="Free Colab T4 (15GB). 16-bit LoRA on the 4B model (~10GB).",
+        notes="BF16-capable GPU with >=14GB. Qwen3.5-4B bf16 LoRA (~10GB).",
     ),
     "t4_qwen3_8b_qlora": ModelProfile(
         key="t4_qwen3_8b_qlora",
@@ -111,6 +111,18 @@ def pick_profile(vram_gb: float) -> ModelProfile:
     if vram_gb >= 22:
         return PROFILES["l4_qwen35_9b"]
     return PROFILES["t4_qwen35_4b"]
+
+
+def pick_training_profile(vram_gb: float, bf16_supported: bool) -> ModelProfile:
+    """Choose a profile that fits both available VRAM and GPU precision support.
+
+    Qwen3.5 bf16 LoRA is not suitable for T4 GPUs: Unsloth cannot use fp16 for
+    this architecture there and falls back to fp32. Use the Qwen3 4-bit profile.
+    """
+    profile = pick_profile(vram_gb)
+    if profile.load_in_16bit and not bf16_supported:
+        return PROFILES["t4_qwen3_8b_qlora"]
+    return profile
 
 
 # ---------------------------------------------------------------------------

@@ -23,7 +23,7 @@ def runtime_cell() -> dict:
     return code(r'''
 # @title 4. اكتشاف العتاد واختيار الملف الشخصي { display-mode: "form" }
 import torch
-from medai.config import PROFILES, pick_profile
+from medai.config import PROFILES, pick_training_profile
 
 GPU = torch.cuda.is_available()
 GPU_NAME = torch.cuda.get_device_name(0) if GPU else "CPU"
@@ -38,7 +38,12 @@ if not GPU:
         "هذا الدفتر للتدريب فقط؛ بناء البيانات يعمل بدون GPU في الدفاتر 01–03."
     )
 
-profile = PROFILES[PROFILE_OVERRIDE] if PROFILE_OVERRIDE else pick_profile(VRAM_GB)
+profile = (PROFILES[PROFILE_OVERRIDE] if PROFILE_OVERRIDE else
+           pick_training_profile(VRAM_GB, BF16))
+if not BF16 and profile.load_in_16bit:
+    print("⚠️ الملف المختار يحتاج bf16، وهذا الجهاز لا يدعمه. التحويل إلى "
+          "Qwen3-8B QLoRA المتوافق مع T4.")
+    profile = PROFILES["t4_qwen3_8b_qlora"]
 print(f"GPU : {GPU_NAME} | VRAM {VRAM_GB} GB | bf16={BF16}")
 print(f"الملف المختار: {profile.key} → {profile.model_id}")
 print(f"4bit={profile.load_in_4bit} | 16bit={profile.load_in_16bit} | "
@@ -118,21 +123,26 @@ def model_and_lora_cells() -> list[dict]:
         md(r'''
 ## تحميل النموذج وإضافة LoRA
 
-Qwen3.5 يُدرَّب بـ **16-bit LoRA** حسب توصية Unsloth، وليس 4-bit QLoRA. الملف
-الشخصي يحدد إن كان التحميل 16-bit أو 4-bit. إذا فشل التحميل (نقص ذاكرة أو عدم
-توافق إصدار) نتحول تلقائياً إلى `t4_qwen3_8b_qlora` بدل إيقاف الدفتر.
+Qwen3.5 يُدرَّب بـ **bf16 LoRA** حسب توصية Unsloth، وليس 4-bit QLoRA. لأن T4
+لا يدعم bf16، يختار فحص العتاد `t4_qwen3_8b_qlora` قبل التحميل. إذا فشل تحميل
+أي ملف بسبب الذاكرة أو توافق الإصدار، يجرب الدفتر المسار الاحتياطي.
 '''),
         code(r'''
 # @title 6. تحميل النموذج الأساسي { display-mode: "form" }
 import torch
 from medai.config import PROFILES
-from medai.training import free_memory, load_unsloth_model
+from medai.training import free_memory, load_stage_model, trainable_summary
 
 FALLBACK_KEY = "t4_qwen3_8b_qlora"
 print("النموذج:", profile.model_id, "| 4bit:", profile.load_in_4bit, "| 16bit:", profile.load_in_16bit)
 
+# مرحلة المعرفة (scripts/train_stage.py) إن وُجدت؛ وإلا يبدأ LoRA جديد.
+KNOWLEDGE = OUTPUT_DIR / "knowledge"
+init_adapter = KNOWLEDGE if (KNOWLEDGE / "adapter_config.json").exists() else None
+print("يبدأ من:", init_adapter or "LoRA جديد")
+
 try:
-    model, tokenizer = load_unsloth_model(profile)
+    model, tokenizer = load_stage_model(profile, init_adapter)
 except Exception as exc:                          # noqa: BLE001 - OOM / version drift
     print(f"⚠️ فشل تحميل {profile.model_id}: {type(exc).__name__}: {exc}")
     if profile.key == FALLBACK_KEY:
@@ -140,7 +150,7 @@ except Exception as exc:                          # noqa: BLE001 - OOM / version
     free_memory()
     profile = PROFILES[FALLBACK_KEY]
     print("↩️ التحويل إلى:", profile.model_id)
-    model, tokenizer = load_unsloth_model(profile)
+    model, tokenizer = load_stage_model(profile)
 
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
@@ -148,10 +158,7 @@ print("model_type:", getattr(model.config, "model_type", "?"))
 print("GPU مستخدمة:", round(torch.cuda.memory_allocated() / 1e9, 2), "GB")
 '''),
         code(r'''
-# @title 7. إضافة محول LoRA { display-mode: "form" }
-from medai.training import make_lora, trainable_summary
-
-model = make_lora(model, profile)
+# @title 7. فحص محول LoRA { display-mode: "form" }
 lora = trainable_summary(model)
 print(f"معاملات قابلة للتدريب: {lora['trainable']:,} / {lora['total']:,} ({lora['trainable_pct']}%)")
 assert 0.01 < lora["trainable_pct"] < 10, "نسبة المعاملات غير طبيعية — راجع target_modules"
