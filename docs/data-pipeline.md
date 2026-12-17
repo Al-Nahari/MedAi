@@ -1,500 +1,312 @@
-# خط أنابيب البيانات — آليات البحث والتنزيل والتنظيف
+# خط أنابيب البيانات — آليات البحث والتنزيل والتنقية ومنع التلوث
 
-> هذه الوثيقة تشرح **كيف تُصل المنصة إلى بياناتها بالضبط**: من أين تبحث، كيف تتنزّل،
-> وما البوابات التي يجب أن تجتازها أي عيّنة قبل أن تصبح جزءاً من التدريب.
-> كل رقم و_regex هنا مأخوذ حرفياً من الكود المصدري (`medai/corpus.py`،
-> `scripts/build_corpus.py`، `notebooks/specs/nb01.py` → `nb03.py`، `medai/synth.py`).
+> تشرح هذه الوثيقة **دورة حياة البيانات كاملةً في منصة MedAI**: من تثبيت المراجع على Hugging Face وجلب قواعد الأدوية، مروراً ببوابات التنقية العربية والإنجليزية وخوارزميات كشف تلف النصوص ومنع التسريب، وصولاً إلى التوليد التركيبي بالمعلم وتجهيز مجموعات التدريب والتقييم النهائية.
+> جميع الأسماء والحدود والتعبيرات النمطية (Regex) والأرقام الواردة هنا مأخوذة حرفياً من الكود المصدري (`medai/corpus.py`، `medai/arabic.py`، `medai/drug_kb.py`، `medai/formatting.py`، `medai/synth.py`، `scripts/build_corpus.py`، ودفاتر `notebooks/specs/nb01.py` → `nb03.py`).
 
 ---
 
-## 0. نظرة عامة على المسار
+## الفهرس
 
-```text
-[HuggingFace: 6 مجموعات] ──┐
-[DDInter: 8 ملفات CSV]  ──┤   fetch() بمراجع مثبّتة
-[RxNav API]              ──┤
-[المعلم (LLM) — اختياري] ──┘
-         │
-         ▼
-   المحوّلات (converters)  ←  تنظيف + بوابات جودة (أسباب رفض معدودة)
-         │
-         ▼
-   إزالة المكرر (hash السؤال)  ←  منع التسريب من معايير التقييم (13-gram)
-         │
-         ▼
-   حصص لكل مصدر (quota)  →  خلط + فصل مجموعات (train/eval بلا تسريب)
-         │
-         ▼
-   JSONL + manifest + تأكيدات نهائية (CORPUS_OK)
+1. [الهندسة العامة لخط الأنابيب وفلسفته](#1-الهندسة-العامة-لخط-الأنابيب-وفلسفته)
+2. [آليات الجلب وتثبيت المراجع (Reproducible Ingestion)](#2-آليات-الجلب-وتثبيت-المراجع-reproducible-ingestion)
+3. [التطبيع العربي والتنقية النصية الأساسية](#3-التطبيع-العربي-والتنقية-النصية-الأساسية)
+4. [بوابات الجودة لكل مصدر معرفي وكاشف `LostLetters`](#4-بوابات-الجودة-لكل-مصدر-معرفي-وكاشف-lostletters)
+5. [منع التلوث (Decontamination)، إزالة التكرار، والفصل المعزول](#5-منع-التلوث-decontamination-إزالة-التكرار-والفصل-المعزول)
+6. [قاعدة الأدوية: DDInter 2.0 وRxNav وسلّم حلّ الأسماء](#6-قاعدة-الأدوية-ddinter-20-وrxnav-وسلّم-حلّ-الأسماء)
+7. [بنية المعلّم التركيبي (`medai/synth.py`) وبوابات قبول المخرجات](#7-بنية-المعلّم-التركيبي-medaisynthpy-وبوابات-قبول-المخرجات)
+8. [شجرة المخرجات والمانيفست والتحقق المحلي](#8-شجرة-المخرجات-والمانيفست-والتحقق-المحلي)
+
+---
+
+## 1. الهندسة العامة لخط الأنابيب وفلسفته
+
+يتبع خط أنابيب البيانات في MedAI مبدأ **«الرفض القابل للتدقيق» (Auditable Rejection)**: لا تُحذف أي عيّنة بصمت، ولا يُمزج مصدر مجهول الجودة في التدريب؛ بل تمر كل عيّنة بسلسلة بوابات متتابعة، وإذا رُفضت يُسجَّل سبب رفضها في عدّاد صريح داخل `data/sft/corpus_manifest.json`.
+
+```mermaid
+flowchart TD
+    subgraph SRC["1. المصادر الخام (مثبّتة المرجع)"]
+        HF["6 مجموعات طبية على Hugging Face<br/>(Commit SHA-1 من 40 حرفاً)"]
+        BM["3 معايير تقييم محجوزة<br/>(MedQA Test · MedMCQA Val · PubMedQA Labeled)"]
+        DD["DDInter 2.0 (8 ملفات ATC)<br/>+ RxNav / RxNorm REST API"]
+        SEEDS["11 حالة بذرية خبيرة<br/>+ المعلّم التركيبي (اختياري)"]
+    end
+
+    subgraph GATES["2. التنقية وبوابات الجودة"]
+        CONV["المحوّلات (CONVERTERS)<br/>تنظيف نصي + محرمات عربية + كشف أخطاء المفاتيح"]
+        LOST["LostLetters<br/>كشف سقوط الحرفين rt في MedMCQA"]
+        CASE_G["validate_case_dict + بوابات nb02/nb03<br/>حارس تسريب التشخيص + مطابقة محرك السلامة"]
+    end
+
+    subgraph ISOLATION["3. العزل ومنع التسريب"]
+        DEDUP["إزالة التكرار المزدوج<br/>(بصمة السؤال للمعرفة / المحادثة الكاملة للتدريب)"]
+        DECON["Decontaminator (13-gram)<br/>استبعاد أي تقاطع مع معايير التقييم المحجوزة"]
+        SPLIT["grouped_split<br/>فصل train/eval على مستوى الوثيقة أو الحالة"]
+    end
+
+    HF --> CONV --> LOST --> DEDUP --> DECON --> SPLIT
+    BM -->|"استخراج الأسئلة المرجعية"| DECON
+    BM -->|"كتابة مباشرة"| EVAL_OUT["data/eval/*.jsonl"]
+    SEEDS --> CASE_G --> SPLIT
+    DD --> KB_OUT["data/kb/drug_kb.json"]
+    SPLIT --> SFT_OUT["data/sft/*.jsonl + corpus_manifest.json"]
 ```
 
-**الفلسفة:** كل عيّنة تمرّ بـ**بوابات آلية** (gates) ولها **سبب رفض معلن** يُعدّ ويُنشر في
-`corpus_manifest.json`. لا يوجد «مراجعة سريرية» آلية تُقدَّم كافية — وهذا مكتوب صراحة في
-المانيفست: `"clinical_review": "none - automated gates only"`.
+**ملاحظة حاكمة في التصميم:** يصرّح المانيفست النهائي دائماً بالحقل `"clinical_review": "none - automated gates only"`؛ فالبوابات الآلية مصممة لاستبعاد العيوب القابلة للكشف برمجياً (التلف النصي، تناقض المفتاح، الجرعات العشوائية، والتسريب)، ولا تغني عن المراجعة البشرية قبل أي استخدام سريري فعلي.
 
 ---
 
-## 1. آليات البحث والتنزيل
+## 2. آليات الجلب وتثبيت المراجع (Reproducible Ingestion)
 
-### 1.1 تثبيت المراجع (Revision Pinning) — قاعدة الاسترجاع
+### 2.1 تثبيت الـ Commit (`Revision Pinning`)
 
-التنزيل لا يتم من «أحدث نسخة» بل من **commit مثبّت** لكل مجموعة:
+في `medai/corpus.py` يُعرَّف كل مصدر عبر سجل غير قابل للتعديل `Source`:
 
 ```python
-# medai/corpus.py
 @dataclass(frozen=True)
 class Source:
-    key: str; repo: str; revision: str; files: tuple[str, ...]
-    lang: str; license: str; origin: str; quota: int
-
-# scripts/build_corpus.py
-def fetch(repo, revision, name, raw) -> Path:
-    local = raw / repo.replace("/", "__") / name
-    if local.exists():          # إعادة استخدام دون شبكة
-        return local
-    return hf_hub_download(repo, name, repo_type="dataset",
-                           revision=revision, local_dir=...)
+    key: str
+    repo: str
+    revision: str          # SHA-1 كامل من 40 حرفاً
+    files: tuple[str, ...]
+    lang: str
+    license: str
+    origin: str
+    quota: int             # الحد الأقصى للعيّنات المأخوذة بعد التصفية
 ```
 
-النتيجة: **إعادة بناء بمفاتيح بايتية متطابقة** (`knowledge_sha256` يُسجَّل في المانيفست).
-اختبار `test_corpus.py` يفرض `len(s.revision) == 40` لكل مصدر (SHA-1 كامل).
+وفي `scripts/build_corpus.py`:
+* تتحقق دالة `fetch(repo, revision, name, raw)` أولاً من وجود الملف محلياً تحت `raw/<repo_slug>/<name>`؛ فإن وُجد تُعيد استخدامه دون اتصال شبكي.
+* وإلا تُنزّله عبر `hf_hub_download(..., repo_type="dataset", revision=revision)` من الـ commit المثبّت تحديداً لا من `main`.
+* يفرض اختبار `tests/test_corpus.py` أن يكون طول `revision` مساوياً لـ **40 محرفاً** لكل مصدر، وأن تتطابق مفاتيح `SOURCES` حرفياً مع `CONVERTERS`؛ ما يضمن أن أي إعادة تشغيل على نفس الإعدادات تنتج نفس البصمة `knowledge_sha256`.
 
-### 1.2 المصادر الستة (مجموعات المعرفة الطبية العامة)
+### 2.2 المصادر المعرفية الستة المعتمدة (`SOURCES`)
 
-| المفتاح | المستودع على HuggingFace | المراجعة (أول 12 حرفاً) | اللغة | الرخصة | الحصة |
-|---|---|---|---|---|---|
-| `shifaa_ar` | `Ahmed-Selem/Shifaa_Arabic_Medical_Consultations` | `e4566e0d6ac1…` | ar | Apache-2.0 | 60,000 |
-| `medquad_en` | `lavita/MedQuAD` | `84ea67f83cec…` | en | CC-BY-4.0 | 16,500 |
-| `medqa_en` | `GBaker/MedQA-USMLE-4-options` | `fb93dd23a733…` | en | CC-BY-4.0 | 10,200 |
-| `medmcqa_en` | `openlifescienceai/medmcqa` | `91c6572c4540…` | en | Apache-2.0 | 35,000 |
-| `pubmedqa_en` | `qiaojin/PubMedQA` | `9001f2853fb8…` | en | MIT | 20,000 |
-| `pmc_cases_en` | `zhengyun21/PMC-Patients` | `28d8836518f8…` | en | CC-BY-NC-SA-4.0 | 10,000 |
+تُستخدم هذه المصادر لبناء طبقة المعرفة الطبية العامة (`knowledge.jsonl`) التي تُدرَّب كمرحلة أولى أو تُخلط بنسبة `10%–15%` لمنع النسيان الكارثي أثناء التخصيص:
 
-- **شيفا العربية** = 14 ملفاً CSV حسب التخصص (أمراض الدم، العظام، الجلدية، الغدد،
-  الجراحة، الرأس، الباطنية/التنفس، العضلات، الأعصاب، النسا، الأدوية، الصحة الجسدية،
-  المسالك، الأطفال) — **وأستُبعد ملفان بقرار مقصود**: `alternative_Medicine` و
-  `Medical_Affairs_and_Miscellaneous_Issues` لكونهما غير قائمين على الدليل السريري.
-- **PMC-Patients**: يُقبل فقط ما يبدأ `file_path` بـ `oa_comm` (رخصة مفتوحة تجارية)؛
-  وأي `oa_noncomm` يُرفض بـ `restricted_licence`.
+| المفتاح | المستودع على Hugging Face | المراجعة المثبّتة | اللغة | الرخصة المعلنة | الحصة (`quota`) | ملاحظات انتقاء الملفات |
+|---|---|---|---|---|---:|---|
+| `shifaa_ar` | `Ahmed-Selem/Shifaa_Arabic_Medical_Consultations` | `e4566e0d6ac1...` | `ar` | Apache-2.0 | 60,000 | `14` ملفاً تخصصياً (الأطباء يجيبون عن استشارات عامة). استُبعد ملفا `alternative_Medicine` و`Medical_Affairs_and_Miscellaneous_Issues` عمداً. |
+| `medquad_en` | `lavita/MedQuAD` | `84ea67f83cec...` | `en` | CC-BY-4.0 | 16,500 | صفحات تثقيف مرضى موثوقة من NIH وCDC. |
+| `medqa_en` | `GBaker/MedQA-USMLE-4-options` | `0fb93dd23a73...` | `en` | CC-BY-4.0 | 10,200 | ملف `phrases_no_exclude_train.jsonl` (أسئلة USMLE من 4 خيارات). |
+| `medmcqa_en` | `openlifescienceai/medmcqa` | `91c6572c4540...` | `en` | Apache-2.0 | 35,000 | امتحانات طبية مع شروح؛ يخضع لأشد بوابات التنقية. |
+| `pubmedqa_en` | `qiaojin/PubMedQA` | `9001f2853fb8...` | `en` | MIT | 20,000 | `pqa_artificial`؛ السؤال يُجاب من خلاصة البحث (`long_answer`) اعتماداً على الملخص فقط. |
+| `pmc_cases_en` | `zhengyun21/PMC-Patients` | `28d8836518f8...` | `en` | CC-BY-NC-SA-4.0 | 10,000 | تقارير حالات منشورة؛ يُقبل فقط ما يبدأ مساره بـ `oa_comm`. |
 
-### 1.3 المصادر المستبعدة (`EXCLUDED`) — ولماذا
+### 2.3 المصادر المستبعدة عمداً (`EXCLUDED`)
 
-| المستودع | سبب الاستبعاد |
+لا تُترك قرارات الاستبعاد للذاكرة؛ بل تُوثَّق في قاموس `EXCLUDED` داخل `medai/corpus.py` ويُفرض في الاختبارات عدم وجود أي تقاطع بينه وبين `SOURCES`:
+
+| المستودع المستبعد | السبب التقني والسريري للاستبعاد |
 |---|---|
-| `Gheras/Medical_Reasoning_Arabic_Dataset` | ترجمة آلية **مع أخطاء سريرية** (نقل «الانصمام الرئوي» إلى «قصور البطين الأيمن»، و«الكريات» إلى «الحيوانات المنوية») + بلا رخصة |
-| `MKamil/arabic_medical_50k` | إجابات مختصرة بلا مصدرية (provenance) ولا رخصة |
-| `Mahmoud22/medical-o1-reasoning-SFT-Arabic` | ترجمة هجوية مكسورة لمخرجات نموذج لغوي |
-| `FreedomIntelligence/medical-o1-reasoning-SFT` | مولَّد بالكامل بالنموذج — ليس مصدراً بشرياً أولياً |
+| `Gheras/Medical_Reasoning_Arabic_Dataset` | ترجمة آلية غير مراجعة تحتوي أخطاءً طبية خطيرة (مثل ترجمة `PFO` إلى «قصور البطين الأيمن»، و`neutrophils` إلى «الحيوانات المنوية»)، مع غياب الترخيص المعلن. |
+| `MKamil/arabic_medical_50k` | إجابات مقتضبة تفتقر إلى السياق السريري والمصدرية (`provenance`) والترخيص. |
+| `Mahmoud22/medical-o1-reasoning-SFT-Arabic` | ترجمة آلية ركيكة ومشوّهة لإجابات مولّدة بنموذج لغوي، دون ترخيص. |
+| `FreedomIntelligence/medical-o1-reasoning-SFT` | استدلال مولّد بالكامل بواسطة LLM وليس مصدراً طبياً بشرياً أولياً. |
 
-اختبار يفرض: `set(CONVERTERS) == set(SOURCES)` و `لا تقاطع بين EXCLUDED و SOURCES`.
+### 2.4 معايير التقييم المحجوزة (`BENCHMARKS`)
 
-### 1.4 معايير التقييم المحجوزة (`BENCHMARKS`) — تُستخدم للمنع فقط
+قبل معالجة أي عيّنة تدريب، يُحمّل `scripts/build_corpus.py` ثلاث مجموعات قياس ويحفظها في `data/eval/*.jsonl` ثم يمرر أسئلتها إلى `Decontaminator`:
 
-| الاسم | المستودع / الملف | الاستخدام |
+| المعيار | المصدر والملف | الصيغة المحفوظة في `data/eval/` |
 |---|---|---|
-| `medqa_test` | `GBaker/MedQA-USMLE-4-options` / `phrases_no_exclude_test.jsonl` | سؤال/خيارات/ذهبية |
-| `medmcqa_validation` | `openlifescienceai/medmcqa` / `data/validation-*.parquet` | 4 خيارات + مفتاح |
-| `pubmedqa_labeled` | `qiaojin/PubMedQA` / `pqa_labeled/*.parquet` | prompt + `final_decision` |
-
-هذه الملفات تُكتب أولاً إلى `data/eval/*.jsonl` ثم تُستخدم لبناء **مانع التسريب**
-(§2.6) — أي عيّنة تدريب تطابق سؤال معياري تُرفض.
-
-### 1.5 تنزيل قاعدة الأدوية DDInter 2.0
-
-```python
-DDINTER_CODES = ["A", "B", "D", "H", "L", "P", "R", "V"]   # أول حرف من رمز ATC
-DDINTER_URL = "https://ddinter.scbdd.com/static/media/download/ddinter_downloads_code_{code}.csv"
-```
-
-**آليات التنزيل والتحقق (`download_ddinter`):**
-
-1. تخطي ملف موجود سلفاً إذا كان حجمه **> 10,000 بايت** (إعادة تشغيل آمنة).
-2. `urlopen(..., timeout=180)` لكل محاولة؛ رفض أي ملف **< 5,000 بايت**
-   (`"suspiciously small file"`) — يمنع HTML صفحة خطأ من أن يُعدّ CSV.
-3. **3 محاولات** مع نوم `2.0 × رقم المحاولة` ثانية.
-4. استخراج ZIP: أي عضو ينتهي `.csv` ويحتوي `ddinter` أو `code_` (حالة غير حساسة).
-5. **تطبيع الأسماء**: `ddinter_downloads_code_A.csv` → `ddinter_A.csv`
-   عبر `re.search(r"code[_-]([A-Za-z])(?:\.csv)?$", ...)`.
-6. إن لم يتوفر ملف، يُطبع رابط التنزيل اليدوي ويكمل المسار **بالجداول المنسّقة فقط**.
-
-**بوابة التحميل من الملف (`load_ddinter`, سطر لكل صف CSV):**
-
-```python
-level = row["Level"].lower()
-if level not in SEVERITY_ORDER or level in ("info", "unknown"): continue
-if SEVERITY_ORDER[level] < SEVERITY_ORDER[min_level]: continue   # min_level = "minor"
-key = frozenset((a.lower(), b.lower()))
-if key in self.ddi and self.ddi[key]["source"] == "curated": continue  # المنسّق يفوز دائماً
-self.ddi[key] = {"severity": level, "source": "ddinter",
-                 "mechanism_ar": "", "management_ar": "", ...}
-```
-
-أعمدة الملف: `DDInterID_A, Drug_A, DDInterID_B, Drug_B, Level`.
-الرخصة **CC BY-NC-SA 4.0** (غير تجاري) — مذكورة في كل مستند.
-
-### 1.6 RxNav / RxNorm — ترقيم الأسماء التجارية
-
-```python
-# خطوتان بلا مفتاح API:
-GET https://rxnav.nlm.nih.gov/REST/rxcui.json?name={generic}      → rxcui
-GET .../rxcui/{id}/related.json?tty=BN                            → brand names
-```
-
-- كاش بالـ dict المعطى؛ نوم `0.12s` بين الطلبات («be polite to NLM»)؛ أي خطأ يُرجع `[]`.
-- الحد `RXNORM_LIMIT` = 30 (كامل) / 5 (اختبار سريع) من قائمة 40 مادة فعالة.
-- يُخزَّن في `kb.rxnorm[generic] = brands[:12]` ويُحفظ ضمن `drug_kb.json`.
-
-### 1.7 سلّم حلّ الأسماء — من «بنادول» إلى `paracetamol`
-
-`DrugKB.normalize(name)` يسلك **5 مستويات متتابعة**، ويعطي مستوى الثقة:
-
-| # | المستوى | الشرط | `method` | الثقة |
-|---|---|---|---|---|
-| 1 | تطابق مباشر | `normalize_ar(raw) in self.alias` | `brand` إن كان في فهرس العلامات وإلا `alias` | **1.00** |
-| 2 | تنظيف صيغة الجرعة | إزالة `tablet/capsule/syrup/...` + `\d+ (mg|mcg|g|ml|iu|%)` + تكرارات `od|bd|tid|...|يومياً` ثم إعادة المطابقة | `alias` | **0.95** |
-| 3 | تضمين (substring) | وجود اسم علمي كامل داخل النص (يغطي `amoxicillin clavulanate`) | `substring` | **0.80** |
-| 4 | ضبابي | `difflib.get_close_matches(cleaned, aliases, n=3, cutoff=0.86)` | `fuzzy` (+3 مرشحين) | **0.70** |
-| 5 | مجهول | لا شيء | `none` | **0.00** |
-
-المجهول لا يُخمَّن أبداً: يبقى `generic=None` ويظهر لاحقاً كـ `Finding(category="name")`
-مع قائمة `unknown` في التقرير. الاختبار يثبت 15 مطابقة من بينها:
-`بنادول→paracetamol`، `أوجمنتين→amoxicillin/clavulanate`، `Glucophage 500 mg→metformin`،
-`Eltroxin→levothyroxine`.
-
-### 1.8 المعلّم (Teacher) — البحث بالمخرجات المولّدة
-
-`medai/synth.py` عميل **stdlib فقط** (`urllib`) لأي نقطة OpenAI متوافقة:
-
-```text
-DEFAULT_BASE_URLS = openrouter | deepseek | groq | together | openai | ollama(/v1)
-ترتيب المفاتيح: MEDAI_TEACHER_API_KEY → OPENROUTER → DEEPSEEK → GROQ → TOGETHER → OPENAI
-النموذج الافتراضي: openrouter→gemini-2.5-flash · deepseek→deepseek-chat ·
-                    groq→llama-3.3-70b-versatile · غير ذلك→gpt-4o-mini
-```
-
-**ثلاث آليات ضمان:**
-
-1. **كاش محتوى المعرّف (content-addressed):**
-   `key = sha256(json({model, messages, params}))[:32]` → ملف `cache/<key[:2]>/<key>.json`
-   يُكتب ذرياً (`tmp` + `os.replace`). إعادة تشغيل الدفتر بعد الانهيار = **صفر نداءات API**
-   وبيانات متطابقة حرفياً. عدّاد `hits/misses/hit_rate`.
-2. **حد المعدّل (token bucket):** `interval = 60 / requests_per_minute` (افتراضي 60/دقيقة)،
-   تسلسل بدء النداءات تحت قفل.
-3. **إعادة المحاولة:** 3 محاولات؛ **فشل فوري** على `400/401/403/404` (أخطاء ليست عابرة)؛
-   وإلا نوم أسيّ `min(30, 2^attempt + random())` مع jitter. `HTTPError` يلتقط أول 500 حرف
-   من جسم الخطأ للتقرير.
-
-**وضع JSON مع إصلاح:** `json_chat(..., required_keys=[...])` — المحاولة الأولى كما هي،
-والثانية تضيف: «Return ONLY a single valid JSON object…» وتخفض الحرارة إلى **0.2**
-وتعطّل الكاش. الاستخراج يجرّب: داخل ```json fence → النص كاملاً → `{...}`.
-`map()` يستخدم `ThreadPoolExecutor(4)` ويعيد كائن الاستثناء بدل مقاطعة الدفعة.
+| `medqa_test` | `GBaker/MedQA-USMLE-4-options` — `phrases_no_exclude_test.jsonl` | سؤال + 4 خيارات + الحرف المرجعي `gold` |
+| `medmcqa_validation` | `openlifescienceai/medmcqa` — `data/validation-00000-of-00001.parquet` | سؤال + 4 خيارات + الحرف المرجعي `gold` |
+| `pubmedqa_labeled` | `qiaojin/PubMedQA` — `pqa_labeled/train-00000-of-00001.parquet` | سؤال + ملخص + `final_decision` + `pubid` |
 
 ---
 
-## 2. التنظيف — بوابات الجودة بالتفصيل
+## 3. التطبيع العربي والتنقية النصية الأساسية
 
-### 2.1 التطبيع العربي `normalize_ar` — 8 خطوات بالترتيب
+### 3.1 دالة التطبيع الموحّدة `normalize_ar` (`medai/arabic.py`)
 
-```python
-t = unicodedata.normalize("NFKC", text)      # 1) توحيد Unicode (يشمل أشكال العرض العربية)
-t = _DIACRITICS.sub("", t)                   # 2) إزالة التشكيل + التطويل ـ
-t = _ALEF.sub("ا", t)                        # 3) إ أ آ ٱ → ا
-t = t.replace("ة","ه").replace("ى","ي")      # 4) التاء المربوطة→ه ، الألف المقصورة→ي
-      .replace("ؤ","و").replace("ئ","ي")     #    (مقاعد الهمزة → الحامل)
-t = t.translate(_ARABIC_DIGITS).lower()      # 5) ٠-٩ و ۰-۹ → 0-9 + لاتيني صغيرة
-t = _NON_WORD.sub(" ", t)                    # 6) كل علامة ترقيم/رمز → فراغ
-t = _SPACES.sub(" ", t).strip()              # 7) ضغط الفراغات
-# 8) النتيجة تُستخدم في: مطابقة الأسماء، حارس التسريب، مطابقة بنود القائمة، مفاتيح الإزالة
-```
+تُعدّ `normalize_ar(text)` الركيزة المشتركة لكل عمليات المطابقة في المنصة (أسماء الأدوية، بنود قائمة التحقق، كشف تسريب التشخيص، إزالة التكرار، ومنع تلوث المعايير). تُنفِّذ الدالة 7 تحويلات حتمية بالترتيب:
 
-هذه الدالة هي **أساس كل المطابقة في المنصة**: الأسماء الدوائية، كلمات مفتاحية للقائمة
-(checklist)، كشف تسريب التشخيص، مفاتيح الإزالة المزدوجة، ومنع التسريب.
+1. **توحيد Unicode (`NFKC`):** تفكيك أشكال العرض العربية (`Presentation Forms`) إلى محارفها القياسية.
+2. **حذف التشكيل والتطويل:** إزالة الحركات وعلامات الضبط القرآنية والتطويل (`ـ`) عبر `[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]`.
+3. **توحيد الألف:** تحويل `إ أ آ ٱ` إلى `ا`.
+4. **توحيد أواخر الكلمات ومقاعد الهمزة:** `ة` ← `ه`، `ى` ← `ي`، `ؤ` ← `و`، `ئ` ← `ي`.
+5. **توحيد الأرقام وحالة الأحرف:** تحويل الأرقام العربية-الهندية والفارسية (`٠-٩` و`۰-۹`) إلى `0-9` وتحويل الحروف اللاتينية إلى صغيرة (`lower()`).
+6. **تجريد علامات الترقيم والرموز:** استبدال `[^\w\s]` بفراغ.
+7. **ضغط المسافات:** دمج الفراغات المتكررة إلى فراغ واحد وإزالة الحواف.
 
-### 2.2 تنظيف النص العام `clean_text` — 7 خطوات
+> **مثال عملي:** العبارتان `«أوجمنتين ١٠٠٠ ملجم!»` و`«اوجمنتين 1000 ملجم»` تتحولان كلتاهما إلى السلسلة القياسية نفسها، كما تتحول `«الذبحة الصدرية»` و`«الذبحة الصدريه»` إلى شكل مطابق واحد عند الفحص في `contains_any`.
 
-1. حارس NaN: `value != value` → سلسلة فارغة (يمنع `nan` من أن يصبح كلمة).
-2. **إزالة غير المرئيّات:** `[\u200B-\u200F \u202A-\u202E \uFEFF]` (اتجاهات RTL/LTR ومسافات صفرية).
-3. إزالة وسوم HTML `</?tag...>` وروابط `https?://... | www....` (استبدال بفراغ).
-4. توحيد `\r\n|\r` → `\n` و`\xa0` → فراغ.
-5. طي الفراغات الأفقية `[ \t]+` → فراغ.
-6. قص الفراغات حول أسطر جديدة ` *\n *`.
-7. طي 3 فراغات فأكثر → فراغ واحد + `strip()`.
+أما `is_arabic(text)` فتُصفّي المحارف الأبجدية (`isalpha()`) وتحسب نسبة المحارف الواقعة في النطاق العربي (`\u0600`–`\u06FF`) وتُرجع `True` عندما تتجاوز `50%`.
 
-**بوابة التواصل:** `_CONTACT` يكشف بريداً إلكترونياً أو هاتفاً من 9–15 رقماً
-(`(?<!\d)(?:\+|00)?\d{9,15}(?!\d)`) → رفض `contact_details`.
+### 3.2 تنظيف النص العام `_clean_text` (`medai/corpus.py`)
 
-### 2.3 إزالة التحيات والتوقيعات `_strip_salutations` (لشيفا العربية)
-
-- `_AR_SALUTE` (سطر تحيّة/اسم): `بسم الله | السلام عليكم | وعليكم السلام | الأخ/الأخت |
-  سائل | دكتور/أستاذ/طبيب | تحيّة طيبة` + ما يليه حتى 110 حرفاً → **حذف السطر كاملاً**.
-- `_AR_CLOSING` (خاتمة): `والله الموفق | بالتوفيق | وفقك | اللهم آمين | جزاك/جزاك الله |
-  حفظك | شفاك` → حذف السطر.
-- `_AR_SITE` (هوية الموقع): `الشبكة الإسلامية | إسلام ويب | استشارات الشبكة` → حذف
-  **الجملة فقط** (تقسيم على `.`) لا السطر كاملاً.
-- ثم إعادة `clean_text`.
-
-### 2.4 المحرمات الأربع في الإجابات العربية
-
-| الـ regex | الهدف | سبب الرفض |
-|---|---|---|
-| `_AR_DOSE` | جرعات فردية: `مجم/ملجم/حبة/قرص/كبسولة` + أرقام، `جرعة`, `نصف/ربع حبة`, `حبتين…` | «وصفة عن بُعد بلا فحص لا يجوز تدريب النموذج عليها» |
-| `_AR_FOLK` | علاجات غير قائمة على الدليل: `رقيّة | حجامة | الحبة السوداء | العسل | خلطة | قناع | أعشاب | العين والحسد | السحر` | معلومة ضارة |
-| `_AR_DEPENDENT` | ربط برسالة سابقة: `استشارتك | رقم الاستشارة | أجبتك | رسالتك السابقة` | إجابة غير مستقلة |
-| `_CONTACT` | بيانات تواصل | خصوصية |
-
-### 2.5 بوابات الجودة لكل مصدر (أسباب الرفض المعدودة)
-
-**شيفا العربية `from_shifaa`** — بالترتيب:
-
-| # | الشرط | سبب الرفض |
-|---|---|---|
-| 1 | `len(q) < 30 or len(a) < 150` | `too_short` |
-| 2 | `len(q) > 2500 or len(a) > 3500` | `too_long` |
-| 3 | `not is_arabic(q) or not is_arabic(a)` | `wrong_language` |
-| 4 | `_CONTACT` في أيهما | `contact_details` |
-| 5 | `_AR_DEPENDENT` في الإجابة | `depends_on_previous_message` |
-| 6 | `_AR_DOSE` في الإجابة | `individual_dosing` |
-| 7 | `_AR_FOLK` في الإجابة | `non_evidence_remedy` |
-| — | وإلا قبول + `group_id = "shifaa_ar:{Consultation Number}"` | — |
-
-**MedQuAD:** `What is (are)` → `What is`، `Do you have information about` →
-`What should I know about`، و`re.sub(r"\s+\?", "?")`؛ رفض: `missing_answer`
-(أجوبة `< 60` حرف — أجوبة MedlinePlus المسحوبة)، `too_long (>5000)`،
-`auto_generated_table` (يحتوي `Human Phenotype Ontology`).
-
-**MedQA (USMLE):** الخيارات تُرتَّب وتُنظَّف؛ `len(options) != 4` → `invalid_key`؛
-مطابقة الخيار بالحرف بالحرف مع الجواب المعلن → وإلا `key_mismatch`؛
-`_IMAGE` (أنماط `shown/seen/figure/below…`) → `needs_image`.
-`source_id = sha1(normalize_ar(question))[:16]` — معرّف مشتق من المحتوى.
-
-**MedMCQA** — أعقد البوابات:
-
-1. `cop` خارج `{0..3}` → `invalid_key`؛ `choice_type != "single"` → `multi_choice`.
-2. **خياران ملتصقان** (`_COMBO`: `"ac"`، `"a, b and c"`, `"1 2 3"`) ≥ 2 → `combination_options`.
-3. سؤال `< 25` حرف أو شرح `< 15` كلمة → `no_explanation`؛ شرح `> 300` كلمة → `too_long`.
-4. `_IMAGE` → `needs_image`.
-5. **تلف النص:** `&;` أو نمط الحرفين المحذوفين → `corrupted_text` (انظر §2.6).
-6. **تناقض المفتاح:** استخراج المفتاح المذكور *داخل الشرح* بـ
-   `_KEY = r"\bans(?:wer)?\b[\s.:\-]*(?:is\b)?[\s.:\-]*[\(\['"]+\s*([a-d])..."`؛
-   إن اختلف عن `cop` → `key_mismatch`.
-7. إزالة بادئة `Ans. (d)` من الشرح، والإجابة النهائية:
-   `"The correct answer is D) {option}.\n\nExplanation: {exp}"`.
-
-**PubMedQA:** `"["` في السؤال → `malformed_question` (قالب سؤال تالف)؛
-جواب `< 60` أو prompt `< 400` → `too_short`؛ مجموع `> 4500` → `too_long`.
-الـ prompt = `"Answer the research question using only the abstract below.\n\nAbstract:\n{contexts}"`.
-
-**PMC-Patients:** `not file_path.startswith("oa_comm")` → `restricted_licence`؛
-عنوان لا يطابق `\bcase (report|series|study)\b|\ba (rare )?case\b` أو طوله خارج
-`[30, 220]` → `not_case_report`؛ نص الحالة خارج `[600, 4500]` → `length`.
-السؤال = «Read this published case and state its clinical headline in one line.»
-والجواب = **عنوان الحالة** (التشخيص العَلَمي).
-
-### 2.6 كاشف الحروف المفقودة `LostLetters` — مشكلة MedMCQA الحقيقية
-
-مجموعة `medmcqa` فيها **فقد منهجي للحرفين `rt`** (`hypertrophy` → `hyperophy`,
-`pertussis` → `peussis`, `north` → `noh`, `portion` → `poion`)، ومسطحة الرموز العليا
-(`370C`, `100 bacilli`).
-
-**الخوارزمية (بناء من نصوص موثوقة):**
-
-```python
-# النص الموثوق: MedQuAD answers + PubMedQA contexts (حتى 60,000 صف لكل مصدر)
-freq = عدّ لكل كلمة (lowercase, ≥3 أحرف)
-
-def _bad(w):
-    full = max(freq.get(w[:i] + "rt" + w[i:], 0) for i in range(len(w)+1))
-    # كلمة نادرة جداً في النص الموثوق BUT إدراج "rt" يعطي كلمة شائعة ≥20 مرة
-    return full >= 20 and (freq[w] <= 2 or freq[w] * 300 <= full)
-```
-
-التفسير: إن كانت كلمة «غير موجودة» تقريباً بينما تُعطي إضافة `rt` لها كلمة ترد 20+ مرة،
-فإنها **كلمة سليمة مبتورة**. الاختبار يثبت: `Found in Noh Africa` → مرفوض،
-لكن `PAS stain of the north portions` → مقبول (كلمة حقيقية لا تُفترض تالفة).
-يُطبَّق **على MedMCQA فقط** عبر `lost.hit(" ".join(contents))`.
-
-### 2.7 منع التسريب `Decontaminator` — 13 كلمة
-
-```python
-class Decontaminator:
-    def __init__(self, questions, n=13):
-        self.exact = {normalize_ar(q) for q in questions}          # مطابقة تامة
-        self.spans = {gram13: count for ... if count <= 2}          # تُحذف أطوال سؤال تكررت
-    def hit(self, sample):
-        stem = السؤال بعد قص Options/Question
-        return normalize_ar(stem) in self.exact or أي 13-gram في النص ∈ self.spans
-```
-
-- **n=13 كلمة** (لا 12 ولا 14): كافية لالتقاط أي جملة اختبار حرفية.
-- **فلتر `count <= 2`**: أي 13-gram يتكرر في أكثر من سؤال معياري هو **صيغة أسئلة
-  اختبارية عامة** («which of the following is the most appropriate next step…»)
-  وليس دليلاً على تسريب — وإلا رُفضت آلاف العينات بريئة.
-- الاختبار يثبت: جذع سؤال معياري + كلمات عشوائية → `hit`؛ سؤال عادي يحتوي الـ
-  boilerplate فقط → لا `hit`.
-
-### 2.8 الإزالة المزدوجة (dedup) — بمفتاحين مختلفين
-
-| السياق | المفتاح | لماذا |
-|---|---|---|
-| مصادر المعرفة (`build_corpus`) | `content_keys = (sha1(normalize_ar(q)), sha1(q+"\|"+a))` | منع تكرار السؤال عبر المصادر الستة |
-| عينات التدريب النهائية (`dedupe_samples`) | JSON canonical لـ `{task, lang, messages}` | **المحادثة كاملة** — اختبار `test_training_data` يثبت أن سؤالين مختلفين بنفس الإجابة يبقى كلاهما |
-| ملفات `write_jsonl` في الدفاتر | `save_jsonl` يزيل التكرار بالمفتاح نفسه | عند إعادة التشغيل |
-
-### 2.9 الحصص والفصل — بلا تسريب بين train و eval
-
-```python
-used = kept if len(kept) <= quota else rng.Random(3407).sample(kept, quota)
-rng.shuffle(corpus)
-train, held = grouped_split(corpus, eval_ratio=0.01, seed=3407)
-```
-
-`grouped_split` (من `medai/formatting.py`):
-
-1. المجموعة = `case_id` إن وجد، وإلا `group_id`، وإلا `sha1` للسؤال.
-2. ترتيب المجموعات بـ `sha256(f"{seed}:{group}")` — ترتيب حتمي بلا `random` عشوائي.
-3. حجز `round(n·eval_ratio)` (صفر إن `< 3` مجموعات)، بميزانية
-   `min(max(8, round(other·eval_ratio)), other//5)` للمجموعات غير المرتبطة بحالة.
-4. **الحالة الواحدة لا تظهر في قسمي معاً** — اختبار `test_corpus` يفرض
-   `train_cases ∩ held_cases == ∅` **ولكن** الحالة المحجوزة واحدة لكل مهمة
-   (نفسها عبر المهام) حتى تكون المقارنة منصفة.
-
-**التأكيدات النهائية (يسقط البنيان إن فشلت أي):**
-
-```python
-assert not {s["group_id"] for s in train} & {s["group_id"] for s in held}
-assert not any(decon.hit(s) for s in train)     # صفر تسريب من المعايير
-```
-
-### 2.10 بوابات بيانات الحالات (nb02) — من المعلّم إلى `all_cases.jsonl`
-
-| البوابة | القيمة |
-|---|---|
-| مخطط `validate_case_dict` | مفاتيح `case_id, patient, history, hidden, checklist` + `name_ar/age/sex_ar` + `chief_complaint_ar/hpi_ar/allergies` + `diagnosis_ar` + عمر في `(0,120)` |
-| القائمة | **≥ 6 بنود** للمخطط، وكل بند: `id, phase, text_ar` + **`keywords_ar` غير فارغة** (وإلا «الدرجة ستفشل») |
-| حدود الدفتر | `< 10` بنود → رفض؛ `> 16` → **قص** لـ 16 (لا رفض) |
-| التشخيص المكرر | رفض إذا `normalize_ar(diagnosis)` مكرر (`↺ تشخيص مكرر`) |
-| بلا فحوصات | إقصاء بعد الدمج (`✗ استُبعدت (لا فحوصات)`) |
-| إعادة المحاولة | رسالة عربية: «رُفضت الحالة للأسباب التالية: … أعد كتابة JSON كامل وصالح فقط.» (محاولة واحدة) |
-| `_sanitize_case` | يحذف مفاتيح checklist الزائدة، يفرض `weight=float`, `critical=bool`, keywords قوائم |
-| `_add_dx_aliases` | إن غابت `diagnosis_aliases` تُزرع بـ `[diagnosis]` (تحتاجها آلية التسريب والدرجة) |
-| **تدقيق التسريب النهائي** | عدّ أي عيّنة فيها رسالة `assistant` تطابق `leaks_diagnosis` → `leaked_dialogues` في الإحصاءات؛ إن ≠ 0 يُنبَّه |
-
-### 2.11 بوابات قبول نصوص المعلّم — 4 أبواب مختلفة
-
-| الدفتر | البوابة | القبول |
-|---|---|---|
-| حوارات المريض | لكل إجابة على حدة | `لا فارغة ∧ لا تسريب ∧ لا خروج عن الشخصية ∧ len ≥ 3` وإلا **القالب الحتمي** |
-| تقارير المختبر | للنص كاملاً | `text ∧ not leaks_diagnosis ∧ len ≥ 40` |
-| مراجعات الصيدلي | `teacher_review_ok` | `len ≥ 120` ∧ (إن لم توجد نتائج: يحتوي أحد `["لم ترصد","لا يوجد","no major",…]` **حتى لا يخترع تداخلاً**) ∧ (إن وُجدت: يذكر **دواءً من النتائج** + **كلمة شدة** مطابقة لشدة المحرك: `ممنوع/contraindicated`، `خطير/major`، `متوسط/moderate`، `بسيط/minor`) |
-| تقارير الممتحن | للنص كاملاً | `f"{score.total:g}" in text` ∧ `len > 250` — **السرد لا يُقبل إلا إن ذكر الدرجة الحتمية** |
-
-### 2.12 بوابة العيّنة `_clean` — آخر حارس قبل الكتابة
-
-```python
-_clean(messages, min_chars) يرفض إن:
-  len(messages) < 3                          # system + سؤال + جواب على الأقل
-  أي رسالة len(content.strip()) < 3          # محتوى شبه فارغ
-  مجموع الأحرف < min_chars                  # عتبة حسب المهمة (جدول أدناه)
-  رسالة assistant == رسالة user المجاورة     # صدى حرفي (echo)
-```
-
-| المهمة | `min_chars` |
-|---|---|
-| `knowledge` | 40 |
-| `patient` | 40 |
-| `lab` | 20 (التقارير المخبرية قصيرة بطبيعتها) |
-| `pharmacist` | 60 |
-| `examiner` | **120** (تقرير طويل) |
+قبل دخول أي صف في المحوّلات النوعية، يمرّ عبر `clean_text(value)`:
+1. **حارس `NaN`:** إذا كان `value is None` أو `value != value` يرجع سلسلة فارغة (يمنع تسرب الكلمة `"nan"` من DataFrames).
+2. **إزالة المحارف الخفية:** حذف مسافات العرض الصفري وموجهات الاتجاه RTL/LTR (`\u200B-\u200F`, `\u202A-\u202E`, `\uFEFF`).
+3. **تجريد HTML والروابط:** إزالة وسوم `</?tag...>` وعناوين `https?://...` و`www....`.
+4. **توحيد فواصل الأسطر والفراغات:** `\r\n|\r` ← `\n`، `\xa0` ← فراغ، طي `[ \t]+`، إزالة الفراغات المحيطة بالأسطر الجديدة، وتقليص `\n{3,}` إلى سطرين فارغين.
 
 ---
 
-## 3. المخرجات — كل ملف وسبب وجوده
+## 4. بوابات الجودة لكل مصدر معرفي وكاشف `LostLetters`
+
+كل محوّل في `CONVERTERS` يُرجع إما `(sample, None)` أو `(None, reason)`، وتنتهي العينات المقبولة عبر `_finish()` بإسناد `group_id = f"{source}:{group}"`.
+
+### 4.1 الاستشارات العربية (`from_shifaa`)
+
+1. **إزالة التحيات وهوية الموقع (`_strip_salutations`):**
+   * حذف أسطر التحية والتسمية (`_AR_SALUTE`: *بسم الله، السلام عليكم، الأخ/الأخت، السائل، دكتور/أستاذ/طبيب، تحية طيبة* حتى 110 محارف).
+   * حذف أسطر الخاتمة الدعائية (`_AR_CLOSING`: *والله الموفق، بالتوفيق، اللهم آمين، جزاك، حفظك، شفاك*).
+   * حذف الجملة التي تذكر اسم الموقع فقط (`_AR_SITE`: *الشبكة الإسلامية، إسلام ويب، استشارات الشبكة*) دون إتلاف بقية السطر.
+2. **بوابات الرفض السبعة بالترتيب:**
+
+| الترتيب | الشرط | سبب الرفض المسجّل | الدافع السريري / الهندسي |
+|---:|---|---|---|
+| 1 | `len(q) < 30` أو `len(a) < 150` | `too_short` | استبعاد الأسئلة المبهمة والإجابات السطحية غير التعليمية. |
+| 2 | `len(q) > 2500` أو `len(a) > 3500` | `too_long` | منع السجلات الشاذة من استنزاف نافذة السياق. |
+| 3 | `not is_arabic(q)` أو `not is_arabic(a)` | `wrong_language` | ضمان نقاء المسار العربي (`>50%` أحرف عربية). |
+| 4 | `_CONTACT` (بريد إلكتروني أو هاتف 9–15 رقماً) | `contact_details` | حماية الخصوصية ومنع تعلّم تسريب معلومات الاتصال. |
+| 5 | `_AR_DEPENDENT` (*استشارتك السابقة، رقم الاستشارة، أجبتك…*) | `depends_on_previous_message` | ضمان أن كل عيّنة قائمة بذاتها دون سياق مفقود. |
+| 6 | `_AR_DOSE` (أرقام + `مجم/حبة/قرص/كبسولة`، `جرعة`، `حبتين`…) | `individual_dosing` | **قاعدة سلامة صارمة:** لا يجوز تدريب النموذج على وصف جرعات فردية لمريض عن بُعد بلا فحص سريري. |
+| 7 | `_AR_FOLK` (*رقية شرعية، حجامة، الحبة السوداء، عسل، خلطة، أعشاب، العين والحسد، السحر*) | `non_evidence_remedy` | تنقية الإجابات من التوصيات غير القائمة على الدليل السريري. |
+
+### 4.2 الأسئلة الطبية الإنجليزية (`from_medquad`, `from_medqa`, `from_medmcqa`)
+
+* **`from_medquad`:** يوحّد صيغ الأسئلة المكررة (`What is (are)` ← `What is`)؛ يرفض الإجابات المسحوبة من MedlinePlus (`len(a) < 60` ← `missing_answer`)، والإجابات `> 5000` محرف (`too_long`)، والجداول المولّدة آلياً (`Human Phenotype Ontology` ← `auto_generated_table`). يحتفظ بـ `document_id` كـ `group_id` حتى لا تتسرب أسئلة من الوثيقة نفسها بين التدريب والتقييم.
+* **`from_medqa`:** يتحقق من وجود 4 خيارات بالضبط ومطابقة `options[answer_idx]` للنص المعلن (`invalid_key` / `key_mismatch`)، ويرفض الأسئلة المعتمدة على صور (`_IMAGE` ← `needs_image`).
+* **`from_medmcqa` (أشدّ البوابات صرامة):**
+  1. يرفض الأسئلة متعددة الاختيارات (`choice_type != "single"` ← `multi_choice`) أو ذات المفاتيح غير الصالحة (`cop ∉ {0..3}` ← `invalid_key`).
+  2. يرفض أسئلة التوليفات الملتصقة (`_COMBO` مثل `"ac"` أو `"a, b and c"` عندما تتكرر في خيارين فأكثر ← `combination_options`).
+  3. يشترط سؤالاً `>= 25` محرفاً وشرحاً بين `15` و`300` كلمة (`no_explanation` / `too_long`).
+  4. يرفض وجود إشارة إلى صور (`needs_image`) أو بقايا ترميز HTML (`&;`) أو رموز أسّية مسطّحة (`_LOST_SUPER` مثل `720C` بدل `72°C` و`104 bacilli` بدل $10^4$).
+  5. **كشف تناقض المفتاح (`key_mismatch`):** يستخرج الإجابة المذكورة داخل نص الشرح نفسه عبر `_KEY` (مثل `Ans. (d)`)؛ وإذا لم تطابق `cop` يرفض العيّنة فوراً، ثم يجرّد بادئة `Ans. (d)` من بداية الشرح عند القبول.
+
+### 4.3 خوارزمية `LostLetters` — حل مشكلة MedMCQA الحقيقية
+
+تُعاني مجموعة `medmcqa` في نسختها العامة من سقوط منهجي للحرفين `rt` داخل آلاف الكلمات (مثل: `hypertrophy` ← `hyperophy`، `pertussis` ← `peussis`، `north` ← `noh`، `portion` ← `poion`). بدلاً من الاكتفاء بقائمة كلمات ثابتة (`_LOST_RT`) قد تفوّت كلمات أخرى أو تُخطئ في كلمات صحيحة، يبني `scripts/build_corpus.py` كاشفاً إحصائياً من **60,000 صف موثوق** من `MedQuAD` و`PubMedQA`:
+
+```python
+# لكل كلمة w (حروف لاتينية صغيرة >= 3 محارف) داخل العيّنة:
+full = max(freq.get(w[:i] + "rt" + w[i:], 0) for i in range(len(w) + 1))
+is_corrupt = (full >= 20) and (freq[w] <= 2 or freq[w] * 300 <= full)
+```
+
+**المنطق الإحصائي للقاعدة:** إذا كانت الكلمة `w` شبه منعدمة في النصوص الطبية الموثوقة (`<= 2` مرة أو أقل بـ `300` ضعف من نظيرتها)، بينما يؤدي إدراج `"rt"` في أي موضع منها إلى كلمة طبية شائعة وردت `20` مرة فأكثر، فهي كلمة مبتورة؛ ما يلتقط `"Found in Noh Africa"` ويرفضها بـ `corrupted_text` دون أن يرفض `"PAS stain of the north portions"`.
+
+### 4.4 الأدبيات والحالات المنشورة (`from_pubmedqa`, `from_pmc_case`)
+
+* **`from_pubmedqa`:** يرفض الأسئلة التالفة القالب المحتوية على `[` (`malformed_question`)، ويشترط أن لا يقل الملخص+السؤال عن `400` محرف والإجابة الطويلة عن `60` محرفاً وألا يتجاوز المجموع `4500` محرف.
+* **`from_pmc_case`:** يفرض فلتر ترخيص صارماً يقبل فقط الملفات التجارية الحرة `file_path.startswith("oa_comm")` ويرفض غيرها بـ `restricted_licence`؛ كما يشترط أن يطابق العنوان نمط تقرير حالة (`case report/series/study` أو `a rare case`) بطول `[30, 220]` ونص مريض بطول `[600, 4500]`. هدف التدريب هنا هو **صياغة العنوان السريري للحالة في سطر واحد** دون اختلاق أي حقيقة غير واردة في النص.
+
+---
+
+## 5. منع التلوث (Decontamination)، إزالة التكرار، والفصل المعزول
+
+### 5.1 مانع التسريب `Decontaminator` (`n = 13` كلمة)
+
+يهدف `Decontaminator` إلى ضمان عدم وجود أي سؤال من `medqa_test` أو `medmcqa_validation` أو `pubmedqa_labeled` داخل بيانات التدريب:
+* **المطابقة التامة (`self.exact`):** تطبيع نص السؤال (`stem` بعد قص `Options:` و`Question:`) ومقارنته بمجموعة أسئلة المعايير.
+* **مطابقة النطاق (`13-gram`):** تقسيم النص المطبّع إلى مقاطع متتالية طولها `13` كلمة وحفظ تجزئتها في `self.spans`، **بشرط `count <= 2`** داخل المعايير.
+* **لماذا فلتر `count <= 2` حاسم؟** لأن العبارات الامتحانية المتكررة (مثل *"which of the following is the most appropriate next step in management"*) تظهر في عشرات الأسئلة؛ حذفها من `spans` يمنع رفض آلاف عينات التدريب البريئة، بينما يلتقط أي سؤال مسرّب حتى لو أُعيدت صياغة أطرافه.
+
+### 5.2 إزالة التكرار المزدوج بمفتاحين مختلفين
+
+| المرحلة | الآلية والمفتاح | لماذا يختلف المفتاحان؟ |
+|---|---|---|
+| **بناء المعرفة (`build_corpus.py`)** | `sha1(normalize_ar(question))` عبر `content_keys()` | منع تكرار السؤال نفسه عبر المصادر الستة (مثلاً سؤال USMLE متكرر في MedQA وMedMCQA). |
+| **دمج التدريب (`dedupe_samples()` في `formatting.py`)** | JSON قياسي مرتب المفاتيح للكائن `{task, lang, messages}` | **حماية الحوارات متعددة الأدوار:** قد تشترك أسئلة مريض مختلفة في نفس الرد النهائي (مثل *"لا، ما عندي حساسية"* و*"ما أستخدم أدوية"* إذا أُجيب عليها بشكل متشابه في حالات متقاربة)؛ مقارنة **المحادثة كاملةً** تمنع إسقاط أسئلة مختلفة نافعة (مُختبر في `tests/test_training_data.py`). |
+
+### 5.3 الفصل المجموعي الحتمي (`grouped_split`)
+
+يستخدم المسار `grouped_split(samples, eval_ratio, seed=3407)` في موضعين مختلفين:
+* في `build_corpus.py` (`eval_ratio=0.01`): يجمّع حسب `group_id` (رقم الاستشارة في شيفا، معرّف الوثيقة في MedQuAD، أو PMID في PMC-Patients).
+* في `mix_tasks` (`eval_ratio=0.03`): يجمّع حسب `case_id` حتى تكون الحالات المحجوزة للتقييم موحّدة عبر المهام والأدوار، ولا تظهر حالة واحدة في `train.jsonl` و`eval.jsonl` معاً.
+
+يُحدَّد الترتيب بحساب `sha256(f"{seed}:{group}")` مما يجعل التقسيم حتمياً ومستقلاً عن ترتيب الإدخال، كما يتحقق `build_corpus.py` عبر `assert` نهائي من خلو التقاطع بين `train` و`held` ومن خلو `train` من أي مطابقة لـ `Decontaminator`.
+
+---
+
+## 6. قاعدة الأدوية: DDInter 2.0 وRxNav وسلّم حلّ الأسماء
+
+### 6.1 جلب DDInter 2.0 وRxNav (`medai/drug_kb.py` و`nb03`)
+
+* **DDInter 2.0 (`download_ddinter`):**
+  * يجلب `8` ملفات CSV وفق الحرف الأول من تصنيف ATC (`A, B, D, H, L, P, R, V`) عبر `https://ddinter.scbdd.com/...` بحد أقصى `3` محاولات ووقت انتظار `180s` وتأخير `2.0 × attempt`.
+  * يرفض أي استجابة حجمها `< 5,000` بايت (يمنع حفظ صفحات خطأ HTML كملفات CSV)، ويتخطى الملفات الموجودة التي تتجاوز `10,000` بايت، ويدعم فك ضغط ZIP وتوحيد الأسماء إلى `ddinter_<CODE>.csv`.
+  * عند التحميل (`load_ddinter`)، يستبعد مستويات `info` و`unknown` وأي مستوى أدنى من `MIN_LEVEL` (افتراضياً `minor`)، **ويمنح الأولوية الدائمة للجدول المنسّق `CURATED_DDI`** بحيث لا يستبدل سجل DDInter الخالي من الآلية العربية سجلاً منسّقاً موثّقاً.
+* **RxNav / RxNorm (`rxnorm_brands`):**
+  * يستعلم دون مفتاح API عن المعرّف `rxcui` ثم الأسماء التجارية (`tty=BN`) لقائمة من `40` مادة فعالة شائعة (بحد `30` في التشغيل الكامل و`5` في الاختبار السريع، وبحد أقصى `12` علامة لكل دواء، مع تأخير `0.12s` احتراماً لخوادم NLM).
+
+### 6.2 سلّم حلّ الأسماء (`DrugKB.normalize`)
+
+يمر كل اسم دوائي في الوصفة أو قائمة الأدوية الحالية عبر 5 مستويات متتالية، ولا ينتقل للمستوى التالي إلا إذا فشل السابق:
+
+1. **مطابقة مباشرة (`1.00`):** البحث بعد `normalize_ar` في `self.alias` (ويُميَّز كـ `brand` إذا كان في `self.brands`).
+2. **تجريد الصيغة والجرعة والتكرار (`0.95`):** إزالة كلمات الأشكال الصيدلانية (`tablet`, `capsule`, `syrup`, `أقراص`, `كبسولات`, `شراب`, `تحاميل`…)، والتركيزات (`500 mg`, `10 ml`, `5%`)، وتكرارات الجرعة (`od`, `bid`, `tid`, `q8h`, `يومياً`, `عند اللزوم`…) ثم إعادة المطابقة.
+3. **التضمين (`0.80`):** التحقق من وجود أي اسم علمي من `self.generics` كمقطع مضمَّن داخل النص (يحلّ التركيبات مثل `amoxicillin clavulanate`).
+4. **المطابقة الضبابية (`0.70`):** استخدام `difflib.get_close_matches(..., n=3, cutoff=0.86)` لالتقاط الأخطاء الإملائية الطفيفة مع إرجاع أول 3 مرشحين في `candidates`.
+5. **المجهول (`0.00`):** يُعاد `generic=None` ويُسجَّل صراحة في `SafetyReport.unknown` كتنبيه `Finding(category="name", severity="info")` بدل التخمين.
+
+---
+
+## 7. بنية المعلّم التركيبي (`medai/synth.py`) وبوابات قبول المخرجات
+
+عند توفر مفتاح API (مثل `OPENROUTER_API_KEY`، أو DeepSeek، Groq، Together، OpenAI، أو خادم Ollama/vLLM محلي)، يعمل `medai.synth.Teacher` المكتوب بالـ `stdlib` فقط (`urllib`) عبر ثلاث آليات موثوقية:
+
+1. **كاش معنون بالمحتوى (`ResponseCache`):** يُحسب مفتاح `sha256(json({model, messages, params}))[:32]` ويُحفظ ذرياً (`tmp` + `os.replace`) في `data/synthetic/cache/<key[:2]>/<key>.json`، ما يجعل استئناف الدفاتر بعد انقطاع Colab مجانياً وحتمياً (`0` طلبات مكررة).
+2. **تنظيم المعدّل والإعادة (`RateLimiter` + Retry):** مؤقت token-bucket (افتراضياً 60 طلباً/دقيقة) مع إعادة محاولة حتى `3` مرات بتأخير أسي وعشوائية (`jitter`)، وفشل فوري عند رموز `400/401/403/404`.
+3. **استخراج وإصلاح JSON (`json_chat`):** يستخرج الكائن من أسوار ```` ```json ```` أو أول `{...}` في النص، وإذا افتقد أياً من `required_keys` يعيد المحاولة مرة واحدة برسالة صارمة وحرارة `0.2` دون استخدام الكاش.
+
+### بوابات قبول نصوص المعلّم قبل دخولها إلى SFT
+
+لا تُقبل مخرجات المعلم كما هي؛ بل تخضع لبوابات تحقق مستقلة لكل مهمة:
+
+| الدفتر / المهمة | شروط القبول الصارمة | البديل عند الرفض |
+|---|---|---|
+| **بناء الحالات (`nb02`)** | نجاح `validate_case_dict` + `checklist >= 10` (وقص ما زاد عن `16`) + عدم تكرار `normalize_ar(diagnosis_ar)` + وجود `investigations` غير فارغة. | محاولة إصلاح واحدة عبر المعلم مع سرد أسباب الرفض؛ وإلا استبعاد الحالة. |
+| **حوارات المريض (`nb02`)** | فحص **كل رد على حدة**: غير فارغ ∧ `len >= 3` ∧ `not leaks_diagnosis` ∧ `not breaks_character`. | استبدال الرد المخالف فوراً بردّ القالب الحتمي لنفس السؤال. |
+| **تقارير المختبر (`nb02`)** | `len >= 40` ∧ `not leaks_diagnosis`. | الإبقاء على تقرير `render_lab_panel` الحتمي. |
+| **مراجعات الصيدلي (`nb03`)** | `teacher_review_ok`: `len >= 120` ∧ (إذا خلا المحرك من نتائج: ذكر عبارة نفي صريحة مثل `لم ترصد`/`no major` لمنع اختلاق تداخل) ∧ (إذا وُجدت نتائج: ذكر دواء من النتائج + كلمة شدة مطابقة لـ `clinical_max_severity`). | الإبقاء على تقرير `render_safety_report` الحتمي. |
+| **تقارير الممتحن (`nb03`)** | `len > 250` ∧ احتواء النص على الدرجة الحتمية `f"{score.total:g}"`. | الإبقاء على تقرير `render_examiner_report` الحتمي. |
+| **الحارس النهائي (`_clean`)** | `len(messages) >= 3`، كل رسالة `>= 3` محارف، عدم تكرار المساعد لكلام المستخدم حرفياً، وتجاوز عتبة `min_chars` (`lab: 20`, `knowledge/patient: 40`, `pharmacist: 60`, `examiner: 120`). | إسقاط العيّنة قبل الكتابة إلى JSONL. |
+
+---
+
+## 8. شجرة المخرجات والمانيفست والتحقق المحلي
 
 ```text
 data/
-├── eval/                          # معايير محجوزة (تُكتب أولاً)
+├── eval/                               # معايير التقييم المحجوزة (تُكتب أولاً)
 │   ├── medqa_test.jsonl
 │   ├── medmcqa_validation.jsonl
 │   └── pubmedqa_labeled.jsonl
-├── raw/                           # ملفات خام (~1.6 GB) خارج Drive — قابلة لإعادة التنزيل
-│   └── ddinter/  ddinter_{A,B,D,H,L,P,R,V}.csv
+├── raw/                                # ملفات خام قابلة لإعادة التنزيل (~1.6 GB)
+│   └── ddinter/ddinter_{A,B,D,H,L,P,R,V}.csv
 ├── kb/
-│   ├── drug_kb.json               # {"version":1, "ddi": {"a|b": rec}, "rxnorm": {...}}
-│   ├── drug_aliases.tsv           # alias \t generic \t is_brand
-│   ├── kb_stats.json              # kb + ddinter_files + عدّادات العينات + engine_smoke
-│   └── engine_smoke.json          # {rows, severity, categories, no_finding_cases}
+│   ├── drug_kb.json                    # قاعدة الأدوية المدمجة (ddi + rxnorm)
+│   ├── drug_aliases.tsv                # جدول المرادفات والعلامات (alias \t generic \t is_brand)
+│   ├── kb_stats.json                   # إحصاءات القاعدة وعينات الدفتر 03
+│   └── engine_smoke.json               # نتائج فحص المحرك على كل الحالات والسيناريوهات
 ├── cases/
-│   ├── seed_cases.jsonl           # 11 حالة بذرية (تُكتب أولاً)
-│   ├── all_cases.jsonl            # بذرية + مولّدة (مرتبة: البذرية أولاً)
-│   ├── generated_cases.jsonl      # المولّدة فقط
-│   └── case_stats.json            # cases, by_specialty, leaked_dialogues, ...
+│   ├── seed_cases.jsonl                # الحالات البذرية الـ11
+│   ├── generated_cases.jsonl           # الحالات المولّدة بالمعلم فقط
+│   ├── all_cases.jsonl                 # الدمج المرتب المعتمد في بقية الدفاتر
+│   └── case_stats.json                 # إحصاءات التخصصات، اللغات، وتسريبات الحوارات
 ├── sft/
-│   ├── knowledge.jsonl            # + knowledge/{train,eval}.jsonl
-│   ├── corpus_manifest.json       # المانيفست الكامل (أدناه)
-│   ├── patient.jsonl  lab.jsonl
-│   ├── pharmacist.jsonl  examiner.jsonl  drug_names.jsonl
-│   ├── generalist/{train,eval}.jsonl + mix_stats.json   # من الدفتر 04
-│   └── safety/{train,eval}.jsonl  + mix_stats.json       # من الدفتر 05
-└── synthetic/cache/<2-hex>/<32-hex>.json   # كاش المعلّم (قابل لإعادة التشغيل)
+│   ├── knowledge.jsonl                 # المجموعة المعرفية الكاملة
+│   ├── knowledge/{train,eval}.jsonl    # تقسيم المرحلة المعرفية
+│   ├── corpus_manifest.json            # سجل القبول وأسباب الرفض والبصمة والترخيص
+│   ├── patient.jsonl · lab.jsonl
+│   ├── pharmacist.jsonl · examiner.jsonl · drug_names.jsonl
+│   ├── generalist/{train,eval}.jsonl + mix_stats.json
+│   └── safety/{train,eval}.jsonl + mix_stats.json
+└── synthetic/cache/<2-hex>/<32-hex>.json
 ```
 
-**مفاتيح `corpus_manifest.json`:**
-
-```json
-{
-  "seed": 3407, "quick_test": true,
-  "total": 0, "train": 0, "eval": 0,
-  "by_lang": {"ar": 0, "en": 0},
-  "by_source": {"shifaa_ar": 0, "...": 0},
-  "chars": 0,
-  "sources": { "<key>": {"repo","revision","license","origin","lang",
-                          "read","accepted","used",
-                          "rejected": {"too_short": n, "individual_dosing": n, ...}} },
-  "excluded_sources": { "...": "السبب" },
-  "benchmarks": {"medqa_test": n, "...": n},
-  "knowledge_sha256": "…",
-  "clinical_review": "none - automated gates only"
-}
-```
-
-كل سبب رفض يظهر هنا **معدوداً** — وهذا ما يجعل البيانات قابلة للتدقيق: تعرف بالضبط
-كم صف قُرئ، كم قُبل، كم استُخدم، وكم رُفض ولماذا.
-
----
-
-## 4. التحقق بنفسك
+### أوامر التحقق السريعة
 
 ```bash
-# 1) المحوّلات والبوابات (بلا شبكة — عينات مضمّنة في الاختبار)
-python tests/test_corpus.py        # → RESULT: ALL PASSED
+# اختبار محوّلات المعرفة وبوابات التلوث (بلا اتصال شبكي)
+python tests/test_corpus.py
 
-# 2) بناء المعرفة (يحتاج datasets/huggingface_hub/pandas/pyarrow)
+# اختبار تطبيع الأدوية ومحرك السلامة (20 عائلة)
+python tests/test_medsafety.py
+
+# بناء مجموعة المعرفة باختبار محدود (500 صف من كل ملف)
 python scripts/build_corpus.py --out data --raw data/raw/hf --limit 500
-#   → يطبع لكل مصدر: قُرئ | قُبل | استُخدم | رُفض  … وينتهي بـ CORPUS_OK
-
-# 3) معاينة داخل الدفتر 01: أول 6 عينات + عدّ الناقصات (جواب < 20 حرف)
-#    + رسم by_source / by_lang → data/sft/knowledge_stats.png
 ```
-
-**أرقام محققة على هذا المستودع (كلها ناجحة):**
-
-| الاختبار | النتيجة |
-|---|---|
-| `tests/test_schemas.py` | ALL PASSED — 11 حالة، مخطط ثنائي اللغة، round-trip |
-| `tests/test_medsafety.py` | ALL PASSED — KB: 179 مادة، 901 مرادف، 508 علامة، 45 زوج DDI |
-| `tests/test_scoring.py` | ALL PASSED — طالب قوي **96.1**، ضعيف **10.6** |
-| `tests/test_authoring.py` | ALL PASSED — 11 حالة × لغتين × 3 مستويات |
-| `tests/test_corpus.py` | ALL PASSED — البوابات + المنع + الفصل |
-| `tests/test_profiles.py` | ALL PASSED — اختيار الملف حسب VRAM/BF16 |
-| `tests/test_training_data.py` | ALL PASSED — إزالة المزدوج بالمحادثة الكاملة |
-
----
-
-## 5. حدود صريحة (مكتوبة في الكود لا مُضافة لاحقاً)
-
-- البوابات **آلية** ولا تُغني عن مراجعة سريرية بشريّة قبل أي نشر.
-- DDInter رخصته **غير تجارية** (CC BY-NC-SA 4.0)؛ PMC-Patients كذلك.
-- قاعدة الأدوية تغطي 179 مادة منسّقة + DDInter؛ الأسماء المحلية غير الموجودة
-  تظهر في `unknown` ولا تُخمَّن.
-- بيانات المعلّم (إن وُجد مفتاح) تمرّ بالبوابات نفسها لكنها **غير مدقّقة سريرياً** —
-  ولهذا تُوزَّع بنسبة محدودة وتُطابَق مع المخرجات الحتمية.
