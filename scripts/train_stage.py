@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -120,23 +121,31 @@ def main() -> None:
     ap.add_argument("--init-adapter", type=Path, help="continue from an earlier stage")
     ap.add_argument("--mirror", type=Path, help="persistent directory, e.g. on Drive")
     ap.add_argument("--profile", choices=sorted(PROFILES))
+    ap.add_argument("--max-seq-length", type=int, default=0,
+                    help="override the profile context length (0 = profile default)")
     ap.add_argument("--max-hours", type=float, default=3.5)
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--batch", type=int, default=2)
     ap.add_argument("--accum", type=int, default=8)
     ap.add_argument("--save-steps", type=int, default=100)
+    ap.add_argument("--eval-steps", type=int, default=0,
+                    help="0 = 5 x save-steps")
     ap.add_argument("--eval-rows", type=int, default=300)
     ap.add_argument("--benchmark-steps", type=int, default=0)
+    ap.add_argument("--fp16", action="store_true",
+                    help="force fp16 instead of bf16 (to resume fp16 checkpoints on bf16 GPUs)")
     args = ap.parse_args()
 
     if not torch.cuda.is_available():
         raise SystemExit("A GPU is required.")
-    bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+    bf16 = torch.cuda.is_bf16_supported(including_emulation=False) and not args.fp16
     vram = torch.cuda.get_device_properties(0).total_memory / 1e9
     profile = PROFILES[args.profile] if args.profile else pick_training_profile(vram, bf16)
-    print(f"GPU {torch.cuda.get_device_name(0)} {vram:.1f}GB bf16={bf16} profile={profile.key}",
-          flush=True)
+    if args.max_seq_length:
+        profile = replace(profile, max_seq_length=args.max_seq_length)
+    print(f"GPU {torch.cuda.get_device_name(0)} {vram:.1f}GB bf16={bf16} profile={profile.key} "
+          f"ctx={profile.max_seq_length}", flush=True)
 
     model, tokenizer = load_stage_model(profile, args.init_adapter)
     train_rows = load_jsonl(args.train)
@@ -159,7 +168,7 @@ def main() -> None:
         per_device_eval_batch_size=1, gradient_accumulation_steps=args.accum,
         logging_steps=10, save_strategy="no" if args.benchmark_steps else "steps",
         save_steps=args.save_steps, eval_strategy="no" if args.benchmark_steps else "steps",
-        eval_steps=args.save_steps * 5)
+        eval_steps=args.eval_steps or args.save_steps * 5)
     trainer = make_sft_trainer(model, tokenizer, train_ds, eval_ds, config, profile)
     trainer, status = apply_response_only(trainer)
     if status != "applied":
@@ -181,7 +190,9 @@ def main() -> None:
 
     fingerprint = {"data_sha256": hashlib.sha256(args.train.read_bytes()).hexdigest(),
                    "batch": args.batch, "accum": args.accum, "epochs": args.epochs,
-                   "lr": args.lr, "profile": profile.key, "seed": SEED}
+                   "lr": args.lr, "profile": profile.key,
+                   "max_seq_length": profile.max_seq_length,
+                   "seed": SEED}
     for directory in filter(None, (stage, mirror)):
         f = directory / "run.json"
         if f.exists() and json.loads(f.read_text()) != fingerprint:
@@ -202,6 +213,7 @@ def main() -> None:
         "max_steps": trainer.state.max_steps, "train_loss": result.training_loss,
         "eval": [h for h in trainer.state.log_history if "eval_loss" in h],
         "session_seconds": round(time.time() - start), "model_id": profile.model_id,
+        "max_seq_length": profile.max_seq_length,
         "init_adapter": str(args.init_adapter) if args.init_adapter else None,
         "trainable": trainable_summary(model), "data": info, **fingerprint}
     (stage / "training_summary.json").write_text(json.dumps(summary, indent=2))

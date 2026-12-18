@@ -22,7 +22,9 @@ from pathlib import Path
 from .arabic import normalize_ar
 from .drug_data import DRUGS, CURATED_DDI, SEVERITY_ORDER
 
-DDINTER_CODES = ["A", "B", "D", "H", "L", "P", "R", "V"]  # ATC first letters with DDIs
+# Every ATC code the scbdd.com download endpoint serves (HTTP 200 probe).
+# The original 8-code list (A,B,D,H,L,P,R,V) missed CV/nervous-system files.
+DDINTER_CODES = ["A", "B", "C", "D", "G", "H", "J", "L", "M", "N", "P", "R", "S", "U", "V"]
 DDINTER_URL = "https://ddinter.scbdd.com/static/media/download/ddinter_downloads_code_{code}.csv"
 DDINTER_LICENSE = "CC BY-NC-SA 4.0 — educational/research use only"
 
